@@ -8,6 +8,8 @@ import { initializeStorage, privateFile, runtimeDataDir } from "./storage";
 import { setLogSecret } from "./logging";
 import { MIN_PASSWORD_LENGTH, passwordValidationLocalized, passwordValidationMessage } from "./password-policy";
 import { getEnvironmentVariable } from "./environment.mjs";
+import { createPasswordOverride, resolvePasswordOverride } from "./password-override.mjs";
+import { upgradePasswordOverride } from "./db/security";
 
 const AUTH_COOKIE = "rubidium_session";
 const SESSION_DURATION_SECONDS = 12 * 60 * 60;
@@ -77,7 +79,7 @@ let passwordFingerprint = "";
 let initialized = false;
 let credential: { hash: string; salt: string } | null = null;
 let credentialRevision: number | undefined;
-let credentialSource: string | undefined;
+let credentialEnvironmentKey: string | undefined;
 let knownPasswordOverride: { source: string; hash: string; password: string } | null = null;
 
 function loadConfiguredPassword(): string | null {
@@ -118,32 +120,37 @@ export function initializeAuth(): void {
 }
 
 function refreshCredential(): void {
-  const revision = passwordRevision();
-  const source = runtimePassword
+  const environmentKey = runtimePassword
     ? createHmac("sha256", sessionSecret).update(runtimePassword).digest("hex")
     : "setup";
-  if (credentialRevision === revision && credentialSource === source) {
-    setLogSecret("auth:setup-token", runtimePassword || credential ? null : loadSetupToken());
+  for (;;) {
+    const revision = passwordRevision();
+    if (credentialRevision === revision && credentialEnvironmentKey === environmentKey) {
+      setLogSecret("auth:setup-token", runtimePassword || credential ? null : loadSetupToken());
+      return;
+    }
+    const raw = passwordOverride();
+    const { credential: nextCredential, upgrade } = resolvePasswordOverride(raw, runtimePassword, environmentKey);
+    const setupToken = runtimePassword || nextCredential ? null : loadSetupToken();
+    const nextFingerprint = createHmac("sha256", sessionSecret).update(nextCredential?.hash ?? (runtimePassword || "unconfigured")).digest("hex");
+    const current = transaction(() => {
+      if (passwordRevision() !== revision) return false;
+      if (upgrade && raw !== null && !upgradePasswordOverride(raw, upgrade)) return false;
+      if (nextFingerprint !== passwordFingerprint) revokeOtherPasswordSessions(nextFingerprint);
+      return true;
+    });
+    if (!current) continue;
+    const knownPassword = nextCredential && knownPasswordOverride?.source === nextCredential.source && knownPasswordOverride.hash === nextCredential.hash
+      ? knownPasswordOverride.password : null;
+    if (!knownPassword) knownPasswordOverride = null;
+    setLogSecret("auth:password", nextCredential ? knownPassword ?? "" : runtimePassword);
+    setLogSecret("auth:setup-token", setupToken);
+    passwordFingerprint = nextFingerprint;
+    credential = nextCredential;
+    credentialRevision = revision;
+    credentialEnvironmentKey = environmentKey;
     return;
   }
-  const raw = passwordOverride();
-  const override = raw ? JSON.parse(raw) as { source: string; hash: string; salt: string } : null;
-  const nextCredential = override?.source === source ? override : null;
-  const knownOverridePassword = nextCredential && knownPasswordOverride?.source === source && knownPasswordOverride.hash === nextCredential.hash
-    ? knownPasswordOverride.password
-    : null;
-  const activePassword = nextCredential ? knownOverridePassword ?? "" : runtimePassword;
-  if (knownPasswordOverride && !knownOverridePassword) knownPasswordOverride = null;
-  setLogSecret("auth:password", activePassword);
-  setLogSecret("auth:setup-token", runtimePassword || nextCredential ? null : loadSetupToken());
-  const nextFingerprint = createHmac("sha256", sessionSecret).update(nextCredential?.hash ?? (runtimePassword || "unconfigured")).digest("hex");
-  if (nextFingerprint !== passwordFingerprint) {
-    revokeOtherPasswordSessions(nextFingerprint);
-    passwordFingerprint = nextFingerprint;
-  }
-  credential = nextCredential;
-  credentialRevision = revision;
-  credentialSource = source;
 }
 const failedLogins = new Map<string, { count: number; firstFailureAt: number; lockedUntil: number }>();
 const FAILED_LOGIN_WINDOW_MS = 10 * 60_000;
@@ -207,11 +214,10 @@ export function initializePassword(password: string, timeZone?: string): boolean
   if (passwordIsConfigured()) return false;
   const invalidPassword = passwordValidationMessage(password);
   if (invalidPassword) throw new DomainError(invalidPassword, 400, passwordValidationLocalized(password));
-  const salt = randomBytes(32).toString("hex");
-  const hash = scryptSync(password, salt, 32).toString("hex");
   if (timeZone !== undefined && !timeZoneSchema.safeParse(timeZone).success) throw new DomainError("时区必须是有效的 IANA 时区");
+  const override = createPasswordOverride(password, "");
   const saved = transaction(() => {
-    const created = saveInitialPasswordOverride(JSON.stringify({ source: "setup", salt, hash }));
+    const created = saveInitialPasswordOverride(JSON.stringify(override));
     if (created && timeZone) writeSettings({ ...readSettings(), displayTimeZone: timeZone });
     return created;
   });
@@ -219,7 +225,7 @@ export function initializePassword(password: string, timeZone?: string): boolean
     refreshCredential();
     return false;
   }
-  knownPasswordOverride = { source: "setup", hash, password };
+  knownPasswordOverride = { source: override.source, hash: override.hash, password };
   refreshCredential();
   return true;
 }
@@ -328,11 +334,9 @@ export function changePassword(current: string, next: string, clientKey: string)
   const invalidPassword = passwordValidationMessage(next);
   if (invalidPassword) throw new DomainError(invalidPassword, 400, passwordValidationLocalized(next));
   if (!verifyPassword(current, Date.now(), clientKey)) throw new DomainError("当前密码错误或尝试次数过多", loginRetryAfter(clientKey) ? 429 : 403, { key: "errors.currentPasswordInvalid" });
-  const salt = randomBytes(32).toString("hex");
-  const source = runtimePassword ? createHmac("sha256", sessionSecret).update(runtimePassword).digest("hex") : "setup";
-  const hash = scryptSync(next, salt, 32).toString("hex");
-  savePasswordOverride(JSON.stringify({ source, salt, hash }));
-  knownPasswordOverride = { source, hash, password: next };
+  const override = createPasswordOverride(next, runtimePassword);
+  savePasswordOverride(JSON.stringify(override));
+  knownPasswordOverride = { source: override.source, hash: override.hash, password: next };
   refreshCredential();
 }
 

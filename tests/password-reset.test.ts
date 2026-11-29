@@ -82,7 +82,11 @@ function checkConfiguredCliReset(password: string, splitInput = false): void {
       const row = target.prepare("SELECT value FROM settings WHERE key = 'password_override'").get();
       assert.ok(row, "reset must use the configured data directory");
       const override = JSON.parse(String(row.value)) as { source: string; salt: string; hash: string };
-      assert.equal(override.source, createHmac("sha256", sessionSecret).update(runtimePassword).digest("hex"));
+      const [kind, bindingSalt, verifier] = override.source.split(":");
+      assert.equal(kind, "env-scrypt-v1");
+      assert.match(bindingSalt, /^[a-f0-9]{64}$/);
+      assert.notEqual(bindingSalt, override.salt);
+      assert.equal(verifier, scryptSync(runtimePassword, `rubidium:env-password-binding:v1:${bindingSalt}`, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }).toString("hex"));
       assert.equal(override.hash, scryptSync(password, override.salt, 32).toString("hex"));
       assert.equal(target.prepare("SELECT COUNT(*) count FROM sessions").get()?.count, 0);
       assert.equal(target.prepare("SELECT COUNT(*) count FROM api_tokens").get()?.count, 0);
@@ -146,4 +150,147 @@ test("password reset CLI loads the same local configuration as the server", () =
 
 test("password reset CLI preserves UTF-8 characters split across terminal chunks", () => {
   checkConfiguredCliReset("密码-reset-password-2035", true);
+});
+
+const originalEnv = "binding-original-env-password";
+const overridePassword = "binding-updated-access-password";
+const originalSigner = "binding-original-session-signer";
+const rotatedSigner = "binding-rotated-session-signer";
+
+function restart(path: string, password: string, signer: string, code: string) {
+  const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", `
+    import assert from 'node:assert/strict';
+    import * as auth from './lib/auth.ts';
+    import * as db from './lib/db.ts';
+    import { resetPassword } from './scripts/password-reset.mjs';
+    ${code}
+  `], { cwd: process.cwd(), env: { ...process.env, RUBIDIUM_DATA_DIR: path, RUBIDIUM_PASSWORD: password, RUBIDIUM_SESSION_SECRET: signer }, encoding: "utf8", timeout: 10_000 });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+test("browser and CLI overrides survive signer rotation but yield to a changed environment password", () => {
+  for (const writer of ["browser", "cli"]) {
+    const path = join(directory, `restart-${writer}`);
+    const token = restart(path, originalEnv, originalSigner, writer === "browser" ? `
+      const { POST } = await import('./app/api/security/route.ts');
+      const response = await POST(new Request('http://localhost/api/security', { method: 'POST', headers: {
+        'content-type': 'application/json', cookie: 'rubidium_session=' + auth.createSessionToken(),
+      }, body: JSON.stringify({ action: 'password', current: process.env.RUBIDIUM_PASSWORD, next: '${overridePassword}' }) }));
+      assert.equal(response.status, 200);
+      console.log(auth.getCookieValue(response.headers.get('set-cookie')));
+    ` : `auth.initializeAuth(); resetPassword('${overridePassword}'); console.log(auth.createSessionToken());`);
+    for (const signer of [originalSigner, rotatedSigner]) {
+      restart(path, originalEnv, signer, `
+        assert.equal(auth.verifyPassword('${overridePassword}'), true);
+        assert.equal(auth.verifyPassword(process.env.RUBIDIUM_PASSWORD), false);
+        assert.equal(auth.isValidSessionToken(${JSON.stringify(token)}), ${signer === originalSigner});
+      `);
+    }
+    restart(path, "deliberately-changed-env-password", rotatedSigner, `
+      assert.equal(auth.verifyPassword(process.env.RUBIDIUM_PASSWORD), true);
+      assert.equal(auth.verifyPassword('${overridePassword}'), false);
+      assert.equal(auth.verifyPassword('${originalEnv}'), false);
+    `);
+  }
+});
+
+function seedAlpha(path: string) {
+  const legacySource = createHmac("sha256", originalSigner).update(originalEnv).digest("hex");
+  return JSON.parse(restart(path, originalEnv, originalSigner, `
+    auth.changePassword(process.env.RUBIDIUM_PASSWORD, '${overridePassword}', 'alpha-fixture');
+    const session = auth.createSessionToken();
+    const token = auth.createApiToken('alpha reader', 'read', 0);
+    const record = { ...JSON.parse(db.passwordOverride()), source: '${legacySource}' };
+    db.__rawDatabaseForTests().prepare("UPDATE settings SET value = ? WHERE key = 'password_override'").run(JSON.stringify(record));
+    console.log(JSON.stringify({ session, token, record, revision: db.passwordRevision(), audit: db.listAuditEvents().length }));
+  `)) as { session: string; token: string; record: { source: string; salt: string; hash: string }; revision: number; audit: number };
+}
+
+test("matching alpha bindings upgrade once without changing passwords, revisions, sessions, tokens or audit", () => {
+  const path = join(directory, "alpha-upgrade");
+  const alpha = seedAlpha(path);
+  const upgraded = restart(path, originalEnv, originalSigner, `
+    auth.initializeAuth();
+    const record = JSON.parse(db.passwordOverride());
+    assert.match(record.source, /^env-scrypt-v1:/);
+    assert.equal(record.hash, '${alpha.record.hash}'); assert.equal(record.salt, '${alpha.record.salt}');
+    assert.equal(db.passwordRevision(), ${alpha.revision}); assert.equal(db.listAuditEvents().length, ${alpha.audit});
+    assert.equal(auth.isValidSessionToken('${alpha.session}'), true);
+    assert.equal(auth.requestIsAuthorized(new Request('http://localhost/api/tasks', { headers: { authorization: 'Bearer ${alpha.token}' } })), true);
+    console.log(db.passwordOverride());
+  `);
+  restart(path, originalEnv, rotatedSigner, `
+    import crypto from 'node:crypto';
+    import { syncBuiltinESMExports } from 'node:module';
+    const derive = crypto.scryptSync;
+    let calls = 0;
+    crypto.scryptSync = (...args) => { calls++; return derive(...args); };
+    syncBuiltinESMExports();
+    auth.initializeAuth();
+    assert.equal(calls, 1);
+    auth.initializeAuth(); auth.setupConfiguration(); auth.isValidSessionToken('${alpha.session}');
+    assert.equal(calls, 1, 'warm session checks must not derive the binding again');
+    assert.equal(auth.verifyPassword('${overridePassword}'), true);
+    assert.equal(db.passwordOverride(), ${JSON.stringify(upgraded)});
+  `);
+});
+
+test("a reset racing alpha metadata migration wins without an extra credential revision", () => {
+  const path = join(directory, "alpha-concurrent-reset");
+  const alpha = seedAlpha(path);
+  restart(path, originalEnv, originalSigner, `
+    import crypto from 'node:crypto';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { upgradePasswordOverride } from './lib/db/security.ts';
+    const previous = db.passwordOverride();
+    const derive = crypto.scryptSync;
+    let winner;
+    crypto.scryptSync = (...args) => {
+      crypto.scryptSync = derive; syncBuiltinESMExports();
+      resetPassword('concurrent-reset-password');
+      winner = db.passwordOverride();
+      return derive(...args);
+    };
+    syncBuiltinESMExports();
+    auth.initializeAuth();
+    assert.ok(winner);
+    assert.equal(upgradePasswordOverride(previous, previous), false);
+    assert.equal(db.passwordOverride(), winner);
+    assert.equal(db.passwordRevision(), ${alpha.revision + 1});
+    assert.equal(auth.verifyPassword('concurrent-reset-password'), true);
+    assert.equal(auth.verifyPassword('${overridePassword}'), false);
+  `);
+});
+
+test("setup overrides retain precedence only while no environment password is configured", () => {
+  restart(join(directory, "setup-precedence"), "", originalSigner, `
+    assert.equal(auth.initializePassword('${overridePassword}'), true);
+    const stored = db.passwordOverride();
+    assert.equal(JSON.parse(stored).source, 'setup');
+    process.env.RUBIDIUM_PASSWORD = '${originalEnv}';
+    assert.equal(auth.verifyPassword(process.env.RUBIDIUM_PASSWORD), true);
+    assert.equal(auth.verifyPassword('${overridePassword}'), false);
+    delete process.env.RUBIDIUM_PASSWORD;
+    assert.equal(auth.verifyPassword('${overridePassword}'), true);
+    assert.equal(db.passwordOverride(), stored);
+  `);
+});
+
+test("ambiguous first beta startup leaves alpha credentials intact and directs the operator to local reset", () => {
+  const path = join(directory, "alpha-recovery");
+  const alpha = seedAlpha(path);
+  for (const [password, signer] of [[originalEnv, rotatedSigner], ["replacement-env-password", originalSigner], ["", originalSigner]]) {
+    restart(path, password, signer, `
+      assert.throws(() => auth.initializeAuth(), error => error.message.includes('node scripts/password-reset.mjs'));
+      assert.deepEqual(JSON.parse(db.passwordOverride()), ${JSON.stringify(alpha.record)});
+      assert.equal(db.passwordRevision(), ${alpha.revision});
+    `);
+  }
+  restart(path, originalEnv, rotatedSigner, `resetPassword('locally-recovered-password');`);
+  restart(path, originalEnv, rotatedSigner, `
+    assert.equal(auth.verifyPassword('locally-recovered-password'), true);
+    assert.equal(auth.verifyPassword(process.env.RUBIDIUM_PASSWORD), false);
+    assert.equal(db.passwordRevision(), ${alpha.revision + 1});
+  `);
 });

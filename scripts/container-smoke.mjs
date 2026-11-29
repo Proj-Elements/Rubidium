@@ -53,6 +53,7 @@ try {
   let base = address();
   await until(async () => (await fetch(`${base}/api/health`)).ok);
   assert.notEqual(docker("exec", name, "id", "-u"), "0", "runtime must be non-root");
+  docker("exec", name, "node", "--input-type=module", "--eval", "await import('./scripts/password-reset.mjs')");
   assert.equal((await fetch(`${base}/api/tasks`)).status, 401);
   const password = `container-smoke-${randomBytes(24).toString("base64url")}`;
   const initial = await fetch(`${base}/api/session`);

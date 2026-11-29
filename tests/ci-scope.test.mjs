@@ -40,6 +40,15 @@ test("environment helper changes run their configuration tests and container smo
   });
 });
 
+test("password binding changes select auth, setup, reset and container checks", () => {
+  for (const file of ["lib/password-override.mjs", "lib/password-override.d.mts"]) {
+    assert.deepEqual(selectChecks([file]), {
+      tests: ["tests/auth.test.ts", "tests/password-reset.test.ts", "tests/setup.test.ts"], source: true, container: true, browser: false,
+    });
+  }
+  for (const file of ["lib/auth.ts", "lib/db/security.ts", "app/api/security/route.ts"]) assert.ok(selectChecks([file]).tests.includes("tests/password-reset.test.ts"));
+});
+
 test("UI-only changes build the app without running backend suites", () => {
   assert.deepEqual(selectChecks(["components/nav.tsx", "app/globals.css"]), { tests: ["tests/ui.test.ts"], source: true, container: false, browser: true });
 });

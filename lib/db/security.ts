@@ -74,6 +74,10 @@ export function passwordOverride(): string | null {
   return (statement("SELECT value FROM settings WHERE key = 'password_override'").get() as { value: string } | undefined)?.value ?? null;
 }
 
+export function upgradePasswordOverride(expected: string, replacement: string): boolean {
+  return statement("UPDATE settings SET value = ? WHERE key = 'password_override' AND value = ?").run(replacement, expected).changes === 1;
+}
+
 export function savePasswordOverride(value: string): void {
   transaction(() => {
     statement("INSERT OR REPLACE INTO settings (key, value) VALUES ('password_override', ?)").run(value);

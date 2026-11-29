@@ -1,29 +1,15 @@
-import { randomBytes, randomUUID, createHmac, scryptSync } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { DATABASE_FILENAME, assertV2DataDirectory } from "../lib/storage-format.mjs";
 import { getEnvironmentVariable } from "../lib/environment.mjs";
+import { createPasswordOverride } from "../lib/password-override.mjs";
 import { loadRuntimeEnvironment, runtimeDirectory } from "./runtime-paths.mjs";
 
 const MIN_PASSWORD_LENGTH = 8;
-const MIN_SECRET_LENGTH = 16;
 const MAX_PASSWORD_LENGTH = 300;
-
-function readStoredSecret(directory, name) {
-  const path = join(directory, name);
-  if (!existsSync(path)) return "";
-  return readFileSync(path, "utf8").trim();
-}
-
-function configuredSecret(environmentName, directory, fileName, minLength) {
-  const value = getEnvironmentVariable(environmentName)?.trim() || readStoredSecret(directory, fileName);
-  if (value && (value.length < minLength || value.length > MAX_PASSWORD_LENGTH)) {
-    throw new Error(`RUBIDIUM_${environmentName} or ${fileName} must contain ${minLength}–${MAX_PASSWORD_LENGTH} characters`);
-  }
-  return value;
-}
 
 export function resetPassword(password, dataDirectory = getEnvironmentVariable("DATA_DIR") || "./data") {
   if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH || password.trim() !== password) {
@@ -34,13 +20,9 @@ export function resetPassword(password, dataDirectory = getEnvironmentVariable("
   assertV2DataDirectory(directory);
   const databasePath = join(directory, DATABASE_FILENAME);
   if (!existsSync(databasePath)) throw new Error(`Rubidium database does not exist at ${databasePath}; no data was changed`);
-  const sessionSecret = configuredSecret("SESSION_SECRET", directory, "session-secret.txt", MIN_SECRET_LENGTH);
-  if (!sessionSecret) throw new Error("Session signing secret is missing; no data was changed");
   const runtimePassword = getEnvironmentVariable("PASSWORD")?.trim() || "";
   if (runtimePassword && (runtimePassword.length < MIN_PASSWORD_LENGTH || runtimePassword.length > MAX_PASSWORD_LENGTH)) throw new Error("RUBIDIUM_PASSWORD must contain 8–300 characters");
-  const source = runtimePassword ? createHmac("sha256", sessionSecret).update(runtimePassword).digest("hex") : "setup";
-  const salt = randomBytes(32).toString("hex");
-  const override = JSON.stringify({ source, salt, hash: scryptSync(password, salt, 32).toString("hex") });
+  const override = JSON.stringify(createPasswordOverride(password, runtimePassword));
   const database = new DatabaseSync(databasePath);
 
   try {
