@@ -208,6 +208,24 @@ test("imports an unconfigured default Bark channel", () => {
   assert.equal(defaultChannel.credentialConfigured, false);
 });
 
+test("imports wait for live send leases before replacing the outbox", () => {
+  const due = new Date("2035-02-01T09:00:00.000Z");
+  const live = database.createTask({ name: "Live send", startsAt: due.toISOString(), preset: "once", cron: "0 9 * * *", repeatCount: 1, timeZone: "UTC" }, new Date("2030-01-01T00:00:00Z"));
+  database.queueTaskBatch(live.id, due);
+  const claim = database.claimDelivery(due)!;
+  const tasks = database.listTasks();
+  const deliveries = database.listDeliveries({ page: 1, pageSize: 50 });
+  try {
+    assert.throws(() => transfer.importDatabaseSnapshot(snapshotPath), { status: 409 });
+    assert.deepEqual(database.listTasks(), tasks);
+    assert.deepEqual(database.listDeliveries({ page: 1, pageSize: 50 }), deliveries);
+    assert.equal(core.statement("SELECT lease_until FROM deliveries WHERE id = ?").get(claim.id)?.lease_until, claim.leaseUntil);
+    database.markDeliverySent(claim.id, claim.leaseUntil, due);
+    transfer.importDatabaseSnapshot(snapshotPath);
+    assert.deepEqual(database.listTasks().map((task) => task.name), ["导出提醒"]);
+  } finally { database.markDeliverySent(claim.id, claim.leaseUntil, due); transfer.importDatabaseSnapshot(snapshotPath); }
+});
+
 test("validated imports replace task data atomically and refresh active channel log secrets", async (context) => {
   const messages: string[] = [];
   context.mock.method(console, "error", (message: string) => messages.push(message));

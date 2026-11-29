@@ -234,6 +234,10 @@ export function importDatabaseSnapshot(path: string): void {
   database.prepare("ATTACH DATABASE ? AS rubidium_import").run(path);
   try {
     transaction(() => {
+      // Keep each live lease until its worker persists the acknowledgement.
+      if (database.prepare("SELECT 1 FROM deliveries WHERE status = 'sending' LIMIT 1").get()) {
+        throw new DomainError("仍有发送中的通知，请等待发送结束后再导入数据", 409);
+      }
       for (const table of REPLACE_TABLES) database.exec(`DELETE FROM ${table}`);
       for (const table of COPY_TABLES) database.exec(`INSERT INTO ${table} SELECT * FROM rubidium_import.${table}`);
       database.exec("DELETE FROM settings WHERE key NOT IN ('password_override', 'password_revision')");
