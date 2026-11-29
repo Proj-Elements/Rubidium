@@ -113,18 +113,17 @@ export function initializeAuth(): void {
     setLogSecret("auth:session-secret", sessionSecret);
     initialized = true;
   }
-  const setupToken = loadSetupToken();
   runtimePassword = loadConfiguredPassword() ?? "";
-  refreshCredential(setupToken);
+  refreshCredential();
 }
 
-function refreshCredential(setupToken = loadSetupToken()): void {
+function refreshCredential(): void {
   const revision = passwordRevision();
   const source = runtimePassword
     ? createHmac("sha256", sessionSecret).update(runtimePassword).digest("hex")
     : "setup";
   if (credentialRevision === revision && credentialSource === source) {
-    setLogSecret("auth:setup-token", runtimePassword || credential ? null : setupToken);
+    setLogSecret("auth:setup-token", runtimePassword || credential ? null : loadSetupToken());
     return;
   }
   const raw = passwordOverride();
@@ -136,7 +135,7 @@ function refreshCredential(setupToken = loadSetupToken()): void {
   const activePassword = nextCredential ? knownOverridePassword ?? "" : runtimePassword;
   if (knownPasswordOverride && !knownOverridePassword) knownPasswordOverride = null;
   setLogSecret("auth:password", activePassword);
-  setLogSecret("auth:setup-token", runtimePassword || nextCredential ? null : setupToken);
+  setLogSecret("auth:setup-token", runtimePassword || nextCredential ? null : loadSetupToken());
   const nextFingerprint = createHmac("sha256", sessionSecret).update(nextCredential?.hash ?? (runtimePassword || "unconfigured")).digest("hex");
   if (nextFingerprint !== passwordFingerprint) {
     revokeOtherPasswordSessions(nextFingerprint);

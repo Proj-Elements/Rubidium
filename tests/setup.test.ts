@@ -162,3 +162,43 @@ test("concurrent setup requests with the bootstrap token have one winner", () =>
     assert.deepEqual(JSON.parse(result.stdout.trim()), [200, 409]);
   } finally { rmSync(raceDirectory, { recursive: true, force: true }); }
 });
+
+test("inactive setup tokens do not block configured password login or sessions", () => {
+  const password = "inactive-bootstrap-password-2030";
+  const results = ["environment", "persisted"].map((kind) => {
+    const code = `
+      const auth = await import('./lib/auth.ts');
+      const session = await import('./app/api/session/route.ts');
+      ${kind === "persisted" ? `auth.initializePassword(${JSON.stringify(password)});` : ""}
+      process.env.RUBIDIUM_SETUP_TOKEN = 'short';
+      const login = await session.POST(new Request('http://localhost:3000/api/session', {
+        method: 'POST', headers: { host: 'localhost:3000', 'content-type': 'application/json' },
+        body: JSON.stringify({ password: ${JSON.stringify(password)} }),
+      }));
+      const cookie = login.headers.get('set-cookie')?.split(';')[0] ?? '';
+      const state = await session.GET(new Request('http://localhost:3000/api/session', { headers: { cookie } }));
+      console.log(JSON.stringify({ kind: ${JSON.stringify(kind)}, login: login.status, status: state.status, state: await state.json() }));
+    `;
+    const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", code], {
+      cwd: process.cwd(), env: { ...process.env, RUBIDIUM_DATA_DIR: join(directory, `inactive-${kind}`),
+        RUBIDIUM_PASSWORD: kind === "environment" ? password : "", RUBIDIUM_SETUP_TOKEN: "valid-bootstrap-token-for-setup-2030",
+        RUBIDIUM_SESSION_SECRET: "inactive-bootstrap-session-secret",
+      }, encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout.trim());
+  });
+  assert.deepEqual(results, ["environment", "persisted"].map((kind) => ({ kind, login: 200, status: 200,
+    state: { authenticated: true, initialized: true, setupEnabled: false, setupTokenRequired: false },
+  })));
+});
+
+test("first boot still rejects weak setup token configuration", () => {
+  const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", "const auth = await import('./lib/auth.ts'); auth.initializeAuth();"], {
+    cwd: process.cwd(), env: { ...process.env, RUBIDIUM_DATA_DIR: join(directory, "weak-bootstrap"), RUBIDIUM_PASSWORD: "",
+      RUBIDIUM_SETUP_TOKEN: "short", RUBIDIUM_SESSION_SECRET: "weak-bootstrap-session-secret",
+    }, encoding: "utf8",
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /RUBIDIUM_SETUP_TOKEN must be 32-300 characters/);
+});
