@@ -1,4 +1,5 @@
 import { Cron, CronPattern } from "croner";
+import { fromAbsolute } from "@internationalized/date";
 import { presetCronFromParts, SCHEDULE_TIME_ZONE } from "./types";
 import type { RecurrencePreset, ScheduledTask, Task, TaskInput } from "./types";
 
@@ -37,6 +38,31 @@ function cronSchedule(expression: string, timeZone = SCHEDULE_TIME_ZONE): Cron {
   return new Cron(expression, { timezone: timeZone, mode: "5-part" });
 }
 
+function nextFromInstant(schedule: Cron, after: Date, timeZone = SCHEDULE_TIME_ZONE): Date | null {
+  if (timeZone !== "UTC") {
+    const time = after.getTime();
+    const offset = (milliseconds: number) => fromAbsolute(milliseconds, timeZone).offset;
+    const change = offset(time + 86_400_000) - offset(time - 86_400_000);
+    if (change) {
+      let before = time - Math.abs(change);
+      let transition = change > 0 ? time : time - change;
+      const oldOffset = offset(before);
+      if (oldOffset !== offset(transition)) {
+        while (transition - before > 1) {
+          const middle = Math.floor((transition + before) / 2);
+          if (offset(middle) === oldOffset) before = middle;
+          else transition = middle;
+        }
+        const first = schedule.nextRun(new Date(transition + Math.min(0, change) - 1));
+        if (!first || first > after) return first;
+        const next = schedule.nextRun(after);
+        return next && next <= after ? schedule.nextRun(new Date(transition - 1)) : next;
+      }
+    }
+  }
+  return schedule.nextRun(after);
+}
+
 export function validateCron(expression: string, timeZone = SCHEDULE_TIME_ZONE): boolean {
   try {
     return cronSchedule(expression, timeZone).nextRun(new Date()) !== null;
@@ -46,7 +72,7 @@ export function validateCron(expression: string, timeZone = SCHEDULE_TIME_ZONE):
 }
 
 export function nextCronDate(expression: string, from: Date, timeZone = SCHEDULE_TIME_ZONE): Date {
-  const next = cronSchedule(expression, timeZone).nextRun(from);
+  const next = nextFromInstant(cronSchedule(expression, timeZone), from, timeZone);
   if (!next) throw new Error("Cron 表达式没有可执行的时间");
   return next;
 }
@@ -86,8 +112,8 @@ export function previewSchedule(input: TaskInput, now = new Date(), after?: stri
 export function nextTaskDate(input: Pick<TaskInput, "cron" | "timeZone" | "skipDates" | "includeDates">, after: Date): Date {
   const schedule = cronSchedule(input.cron, input.timeZone);
   const skipped = new Set(input.skipDates ?? []);
-  let next = schedule.nextRun(after);
-  while (next && skipped.has(localDateString(next, input.timeZone))) {
+  let next = nextFromInstant(schedule, after, input.timeZone);
+  while (next && skipped.size && skipped.has(localDateString(next, input.timeZone))) {
     const midnight = new Cron("0 0 * * *", { timezone: input.timeZone ?? SCHEDULE_TIME_ZONE, mode: "5-part" }).nextRun(next)!;
     next = schedule.nextRun(new Date(midnight.getTime() - 1));
   }
@@ -157,12 +183,14 @@ function forecastSchedule(expression: string, timeZone: string) {
       if (pattern.minute[minute]) slots.push((hour * 60 + minute) * 60_000);
     }
   }
-  const searches = new Map<number, Date | null>();
+  const continuations = new Map<number, Date | null>();
+  const instantSearches = new Map<number, Date | null>();
   return {
     slots,
-    nextRun(after: Date) {
+    nextRun(after: Date, fromInstant = false) {
       const time = after.getTime();
-      if (!searches.has(time)) searches.set(time, schedule.nextRun(after));
+      const searches = fromInstant ? instantSearches : continuations;
+      if (!searches.has(time)) searches.set(time, fromInstant ? nextFromInstant(schedule, after, timeZone) : schedule.nextRun(after));
       return searches.get(time)!;
     },
   };
@@ -222,11 +250,13 @@ export function upcomingWeekDetails(tasks: Iterable<ScheduledTask>, now = new Da
       schedules.set(key, schedule);
     }
     const { slots } = schedule;
+    const advance = (after: Date, fromInstant = false): Date | null => task.includeDates?.length
+      ? nextTaskDate(task, after) : schedule.nextRun(after, fromInstant);
     let remaining = task.repeatCount === null ? Infinity : Math.max(0, task.repeatCount - task.queuedCount);
-    if (remaining === Infinity && cursor.getTime() < nowTime) cursor = nextTaskDate(task, new Date(nowTime - 1));
+    if (remaining === Infinity && cursor.getTime() < nowTime) cursor = advance(new Date(nowTime - 1), true);
     while (cursor && remaining > 0 && cursor.getTime() < end) {
       if (!hasTime()) break forecast;
-      const first = cursor.getTime();
+      const first: number = cursor.getTime();
       const parts = scheduleParts(cursor, zone);
       const date = localDateString(cursor, zone);
       if (task.endDate && date > task.endDate) break;
@@ -236,7 +266,7 @@ export function upcomingWeekDetails(tasks: Iterable<ScheduledTask>, now = new Da
         if (day >= 0) { totals[day] += 1; add(task.id, first); }
         break;
       }
-      const midnight = first - (parts.hour * 60 + parts.minute) * 60_000;
+      const midnight: number = first - (parts.hour * 60 + parts.minute) * 60_000;
       if (zone !== SCHEDULE_TIME_ZONE) {
         const beginning = scheduleParts(new Date(midnight), zone);
         const ending = scheduleParts(new Date(midnight + dayLength - 1), zone);
@@ -247,7 +277,7 @@ export function upcomingWeekDetails(tasks: Iterable<ScheduledTask>, now = new Da
             const time = cursor.getTime();
             const day = calendar.findIndex((day) => time >= Math.max(nowTime, day.start) && time < day.end);
             if (day >= 0) { totals[day] += 1; add(task.id, time); }
-            remaining -= 1; cursor = schedule.nextRun(cursor);
+            remaining -= 1; cursor = advance(cursor);
           }
           continue;
         }
@@ -262,7 +292,7 @@ export function upcomingWeekDetails(tasks: Iterable<ScheduledTask>, now = new Da
         for (let index = Math.max(begin, afterSlot); index < Math.min(finish, Math.max(begin, afterSlot) + maximum); index += 1) add(task.id, midnight + slots[index]);
       }
       remaining -= Math.max(0, lastSlot - firstSlot);
-      cursor = task.includeDates?.length || task.skipDates?.length ? nextTaskDate(task, new Date(midnight + dayLength - 1)) : schedule.nextRun(new Date(midnight + dayLength - 1));
+      cursor = advance(new Date(midnight + dayLength - 1));
     }
     } catch (error) {
       if (!options.onTaskError) throw error;
