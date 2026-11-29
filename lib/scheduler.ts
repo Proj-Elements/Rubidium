@@ -90,8 +90,12 @@ export async function processOneDelivery(
     const nowCompleted = completedAt();
     const message = redactSecrets(error instanceof Error ? error.message : "未知推送错误", [settings?.deviceKey ?? ""]);
     const retryAt = error instanceof DeliveryError ? error.retryAt : undefined;
+    // An in-flight failure must not put a repaired channel back on hold.
+    const endpointChanged = settings && error instanceof DeliveryError && error.scope === "endpoint"
+      && endpointStateKey(settings) !== endpointStateKey(deliverySettings(item.deviceId));
     // Invalid configuration must finish its claim and wait for repair, not lease recovery.
-    markDeliveryFailed(item.id, item.leaseUntil, attempt, message, nowCompleted, retryAt, !settings || error instanceof DeliveryError && error.kind === "permanent");
+    markDeliveryFailed(item.id, item.leaseUntil, attempt, message, nowCompleted, endpointChanged ? undefined : retryAt,
+      !settings || error instanceof DeliveryError && error.kind === "permanent" && !endpointChanged);
     if (settings && error instanceof DeliveryError && error.scope === "endpoint") {
       const delay = error.kind === "permanent" ? 60_000 : 5000;
       extendEndpointCooldown(endpointStateKey(settings), Math.max(retryAt?.getTime() ?? 0, nowCompleted.getTime() + delay));

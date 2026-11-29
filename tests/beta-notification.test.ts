@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
+import { DeliveryError } from "../lib/bark";
 import { DEFAULT_SETTINGS } from "../lib/types";
 
 const directory = mkdtempSync(join(tmpdir(), "rubidium-beta-notification-"));
@@ -70,3 +71,42 @@ test("an acknowledgement persistence failure makes the scheduler unhealthy", asy
     db.__rawDatabaseForTests().exec("DROP TRIGGER reject_acknowledgement");
   }
 });
+
+for (const { type, failure } of [
+  { type: "bark" as const, failure: new DeliveryError("old credential rejected", { kind: "permanent", status: 401 }) },
+  { type: "ntfy" as const, failure: new DeliveryError("old endpoint throttled", { status: 429, retryAt: new Date(due.getTime() + 3_600_000) }) },
+]) {
+  test(`a ${type} repair during an in-flight failure retries the live channel without the old hold`, async (context) => {
+    context.mock.method(console, "error", () => {});
+    const channel = db.saveChannel({ name: "Live channel", type, endpoint: "https://notify.example", topic: type === "ntfy" ? "alerts" : "", credential: "old-credential" });
+    const mirror = db.saveChannel({ name: "Old channel identity", type, endpoint: channel.endpoint, topic: channel.topic, credential: "old-credential" });
+    const original = pendingDelivery(channel.id);
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => { started = resolve; });
+    let reject!: (error: Error) => void;
+    const response = new Promise<void>((_resolve, rejectResponse) => { reject = rejectResponse; });
+    const operation = scheduler.processOneDelivery(due, async (settings) => {
+      assert.equal(settings.deviceKey, "old-credential");
+      started();
+      await response;
+    });
+    try {
+      await ready;
+      db.saveChannel({ ...channel, credential: "repaired-credential" });
+      reject(failure);
+      assert.equal(await operation, true);
+      const failed = db.listDeliveries({ page: 1, pageSize: 1 }).deliveries[0];
+      assert.equal(failed.manualOnly, false, "an old credential failure cannot undo the completed repair");
+      assert.equal(failed.nextAttemptAt, new Date(due.getTime() + 5000).toISOString());
+      assert.deepEqual(db.coolingDownChannelIds(new Date(due.getTime() + 5000)), [mirror.id], "the old endpoint hold still applies to channels using the failed identity");
+      assert.equal(await scheduler.processOneDelivery(new Date(due.getTime() + 5000), async (settings) => {
+        assert.equal(settings.deviceKey, "repaired-credential");
+      }), true);
+      assert.equal(db.getTask(original.taskId)?.sentCount, 1);
+      assert.deepEqual(db.deliveryAttempts(original.id).map((attempt) => attempt.outcome), ["sent", "failed"]);
+    } finally {
+      reject(failure);
+      await operation;
+    }
+  });
+}
