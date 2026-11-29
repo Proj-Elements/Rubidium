@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requestIsAuthorized } from "@/lib/auth";
-import { HISTORY_PRUNE_BATCH_SIZE, cancelDelivery, compactDatabase, listDeliveries, pruneHistory, retryDelivery } from "@/lib/db";
+import { HISTORY_PRUNE_BATCH_SIZE, cancelDelivery, compactDatabase, listDeliveries, pruneHistory, retryDelivery, transaction } from "@/lib/db";
 import { apiRoute, jsonError, jsonObjectBody, requestBody, requireSameOriginMutation, validationMessage } from "@/lib/http";
 import { timestampSchema } from "@/lib/contracts";
 import type { DeliveryFilter } from "@/lib/types";
@@ -53,5 +53,6 @@ export const PATCH = apiRoute(async (request: Request) => {
   const body = jsonObjectBody(await requestBody(request));
   const { action, ids } = body;
   if ((action !== "cancel" && action !== "retry") || !Array.isArray(ids) || !ids.length || ids.length > 50 || !ids.every((id) => typeof id === "string" && id.trim())) return jsonError("无效的批量操作", 400);
-  return NextResponse.json({ results: ids.map((id: string) => ({ id, success: action === "cancel" ? cancelDelivery(id) : retryDelivery(id) })) });
+  const results = transaction(() => ids.map((id: string) => ({ id, success: action === "cancel" ? cancelDelivery(id) : retryDelivery(id) })));
+  return NextResponse.json({ results });
 });

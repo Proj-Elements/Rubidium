@@ -526,6 +526,28 @@ test("delivery cancellation and attempt history follow authentication and retent
   assert.equal(database.getTask(reminder.id)?.sentCount, 0);
 });
 
+test("bulk delivery changes roll back earlier items on a storage failure", async (context) => {
+  const name = "Bulk delivery rollback";
+  const reminder = database.createTask({ ...input, name }, new Date(input.startsAt));
+  database.queueTaskBatch(reminder.id, new Date("2030-11-08T01:00:00Z"), 2);
+  const listing = () => database.listDeliveries({ page: 1, pageSize: 10, q: name }).deliveries;
+  const ids = listing().map(({ id }) => id);
+  assert.equal(ids.length, 2);
+  const raw = database.__rawDatabaseForTests();
+  raw.exec(`CREATE TRIGGER fail_bulk_cancel BEFORE UPDATE OF status ON deliveries
+    WHEN NEW.status = 'cancelled' AND EXISTS (SELECT 1 FROM deliveries WHERE task_id = NEW.task_id AND status = 'cancelled')
+    BEGIN SELECT RAISE(ABORT, 'storage failure'); END`);
+  context.mock.method(console, "error", () => {});
+  const cancel = (batch: string[]) => deliveries.PATCH(request("/api/deliveries", "PATCH", { action: "cancel", ids: batch }));
+  try {
+    assert.equal((await cancel(ids)).status, 500);
+    assert.deepEqual(listing().map(({ status }) => status), ["pending", "pending"]);
+    assert.equal(database.listAuditEvents().some(({ action, target }) => action === "delivery.cancel" && ids.includes(target)), false);
+  } finally { raw.exec("DROP TRIGGER fail_bulk_cancel"); }
+  const response = await cancel([ids[0], "missing-delivery", ids[1]]);
+  assert.deepEqual((await response.json()).results.map((item: { success: boolean }) => item.success), [true, false, true]);
+});
+
 test("bulk history cleanup crosses bounded batches without deleting retrying deliveries", async () => {
   const task = database.createTask({ ...input, name: "Batched history cleanup" });
   const raw = database.__rawDatabaseForTests();
