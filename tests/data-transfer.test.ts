@@ -178,6 +178,20 @@ test("imports retain completed delivery history after its original channel was r
   } finally { transfer.importDatabaseSnapshot(snapshotPath); }
 });
 
+test("imported deliveries and channels must be usable as stored", () => {
+  const missingTitle = editedSnapshot("null-message-title", (snapshot) => {
+    addSnapshotDelivery(snapshot);
+    snapshot.exec("UPDATE deliveries SET title = NULL");
+  });
+  const invalidBark = editedSnapshot("invalid-bark-key", (snapshot) => {
+    snapshot.prepare("UPDATE devices SET type = 'bark', topic = '', device_key = ? WHERE id = 'default'").run("k".repeat(301));
+  });
+  const tasks = database.listTasks();
+  assert.throws(() => transfer.importDatabaseSnapshot(missingTitle), /投递记录无效/);
+  assert.throws(() => transfer.importDatabaseSnapshot(invalidBark), /设备数据无效/);
+  assert.deepEqual(database.listTasks(), tasks);
+});
+
 test("imports reject sending deliveries without a recoverable lease", async (context) => {
   for (const lease of [null, "invalid-timestamp"]) {
     await context.test(String(lease), () => {
@@ -302,6 +316,8 @@ test("export and import API require a browser session and restore only after aut
   const crossOrigin = request("/api/data/export", { passphrase: "private-export-password-2035" });
   crossOrigin.headers.set("origin", "http://attacker.example");
   assert.equal((await exportRoute.POST(crossOrigin)).status, 403);
+  const heartbeat = String(Date.now());
+  database.writeRuntimeState("scheduler_heartbeat", heartbeat);
   const exported = await exportRoute.POST(request("/api/data/export", { passphrase: "private-export-password-2035" }));
   assert.equal(exported.status, 200);
   assert.equal(exported.headers.get("cache-control"), "no-store");
@@ -314,7 +330,9 @@ test("export and import API require a browser session and restore only after aut
   assert.equal(exportedDatabase.prepare("SELECT COUNT(*) count FROM sessions").get()?.count, 0);
   assert.equal(exportedDatabase.prepare("SELECT COUNT(*) count FROM api_tokens").get()?.count, 0);
   assert.equal(exportedDatabase.prepare("SELECT COUNT(*) count FROM settings WHERE key IN ('password_override', 'password_revision')").get()?.count, 0);
+  assert.equal(exportedDatabase.prepare("SELECT COUNT(*) count FROM runtime_state").get()?.count, 0);
   exportedDatabase.close();
+  assert.equal(database.readRuntimeState("scheduler_heartbeat"), heartbeat);
 
   const apiToken = auth.createApiToken("export test", "write", 1);
   const apiTokenRequest = new Request("http://localhost:3000/api/data/export", {

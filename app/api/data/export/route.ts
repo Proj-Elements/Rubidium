@@ -25,7 +25,7 @@ async function createExportSnapshot(): Promise<Buffer> {
     const snapshot = new DatabaseSync(path);
     try {
       snapshot.exec("PRAGMA secure_delete=ON");
-      snapshot.exec("DELETE FROM sessions; DELETE FROM api_tokens; DELETE FROM settings WHERE key IN ('password_override', 'password_revision')");
+      snapshot.exec("DELETE FROM sessions; DELETE FROM api_tokens; DELETE FROM runtime_state; DELETE FROM settings WHERE key IN ('password_override', 'password_revision')");
       snapshot.exec("VACUUM");
     } finally {
       snapshot.close();

@@ -6,7 +6,7 @@ import { CURRENT_SCHEMA_VERSION, connection, transaction } from "./db/core";
 import { refreshChannelLogSecrets } from "./db";
 import { auditEvent } from "./db/security";
 import { channelFields, deliverySchema, taskSchema, timestampSchema } from "./contracts";
-import { settingsSchema, taskInputSchema } from "./validation";
+import { barkSettingsSchema, settingsSchema, taskInputSchema } from "./validation";
 import { TRANSFER_VERSION } from "./storage-format.mjs";
 import { transferPasswordValidationIssue } from "./password-policy";
 
@@ -142,28 +142,25 @@ function validateSnapshot(path: string): void {
     }
     if (invalidTask) throw new DomainError("导出提醒数据无效");
 
-    const deliveries = source.prepare(`SELECT deliveries.*, tasks.name task_name FROM deliveries JOIN tasks ON tasks.id = deliveries.task_id`);
-    let invalidDelivery = false;
+    const deliveries = source.prepare("SELECT * FROM deliveries");
     for (const raw of deliveries.iterate()) {
       const row = raw as Record<string, unknown>;
       let notification: unknown;
       try { notification = JSON.parse(String(row.notification)); }
-      catch { invalidDelivery = true; continue; }
+      catch { throw new DomainError("导出投递记录无效"); }
       if (!notificationOptionsSchema.safeParse(notification).success ||
         !optionalTimestampSchema.safeParse(row.lease_until).success ||
         (row.status === "sending" && row.lease_until === null) ||
         (row.manual_only !== 0 && row.manual_only !== 1)) {
-        invalidDelivery = true;
-        continue;
+        throw new DomainError("导出投递记录无效");
       }
       if (!deliverySchema.safeParse({
-        id: row.id, taskId: row.task_id, taskName: row.title ?? row.task_name, description: row.body,
+        id: row.id, taskId: row.task_id, taskName: row.title, description: row.body,
         deviceId: row.device_id, manualOnly: row.manual_only === 1, occurrenceAt: row.occurrence_at,
         status: row.status, attempts: row.attempts, lastError: row.last_error, nextAttemptAt: row.next_attempt_at,
         deliveredAt: row.delivered_at, createdAt: row.created_at, updatedAt: row.activity_at, expiresAt: row.expires_at,
-      }).success) invalidDelivery = true;
+      }).success) throw new DomainError("导出投递记录无效");
     }
-    if (invalidDelivery) throw new DomainError("导出投递记录无效");
 
     if (source.prepare("SELECT 1 FROM tasks WHERE device_id NOT IN (SELECT id FROM devices) LIMIT 1").get()) {
       throw new DomainError("导出提醒引用了不存在的设备");
@@ -177,7 +174,8 @@ function validateSnapshot(path: string): void {
     let parsedSettings: unknown;
     try { parsedSettings = JSON.parse(settings.value ?? ""); }
     catch { throw new DomainError("导出设置数据无效"); }
-    if (!settingsSchema.safeParse(parsedSettings).success) throw new DomainError("导出设置数据无效");
+    const preferences = settingsSchema.safeParse(parsedSettings);
+    if (!preferences.success) throw new DomainError("导出设置数据无效");
 
     const revision = Number((source.prepare("SELECT value FROM settings WHERE key = 'revision'").get() as { value?: string } | undefined)?.value);
     if (!Number.isSafeInteger(revision) || revision < 1) throw new DomainError("导出设置数据无效");
@@ -191,6 +189,7 @@ function validateSnapshot(path: string): void {
       });
       if (typeof row.id !== "string" || !row.id.trim() || row.id.length > 100 || !channel.success ||
         (row.id !== "default" && channel.data.type === "bark" && !channel.data.credential) ||
+        (channel.data.type === "bark" && !barkSettingsSchema.safeParse({ ...preferences.data, endpoint: row.endpoint, deviceKey: row.device_key }).success) ||
         !Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < 1) {
         throw new DomainError("导出设备数据无效");
       }
