@@ -27,6 +27,8 @@ let channels: typeof import("../app/api/channels/route");
 let channelTest: typeof import("../app/api/channels/[id]/test/route");
 let security: typeof import("../app/api/security/route");
 let upcoming: typeof import("../app/api/upcoming/route");
+let dataExport: typeof import("../app/api/data/export/route");
+let dataImport: typeof import("../app/api/data/import/route");
 before(async () => {
   auth = await import("../lib/auth"); tasks = await import("../app/api/tasks/route"); task = await import("../app/api/tasks/[id]/route");
   settings = await import("../app/api/settings/route"); deliveries = await import("../app/api/deliveries/route");
@@ -39,6 +41,7 @@ before(async () => {
   audit = await import("../app/api/audit/route");
   channels = await import("../app/api/channels/route"); channelTest = await import("../app/api/channels/[id]/test/route");
   security = await import("../app/api/security/route"); upcoming = await import("../app/api/upcoming/route");
+  dataExport = await import("../app/api/data/export/route"); dataImport = await import("../app/api/data/import/route");
 });
 after(() => rmSync(directory, { recursive: true, force: true }));
 
@@ -249,6 +252,25 @@ test("browser-only security and audit reject explicit credentials even alongside
   }
   assert.equal((await security.GET(request("/api/security", "GET", undefined, false, { cookie }))).status, 200);
   assert.equal((await audit.GET(request("/api/audit", "GET", undefined, false, { cookie }))).status, 200);
+});
+
+test("browser-only data transfer rejects explicit credentials before reading the body", async () => {
+  const cookie = `rubidium_session=${auth.createSessionToken()}`;
+  const reader = auth.createApiToken("Transfer boundary reader", "read", 1);
+  const writer = auth.createApiToken("Transfer boundary writer", "write", 1);
+  const before = database.listAuditEvents();
+  const results: Array<{ path: string; status: number; bodyUsed: boolean }> = [];
+  for (const [path, handler] of [["/api/data/export", dataExport.POST], ["/api/data/import", dataImport.POST]] as const) {
+    for (const authorization of [`Bearer ${reader}`, `Bearer ${writer}`, "Bearer revoked-credential", "Basic invalid", ""]) {
+      const transferRequest = request(path, "POST", {}, false, { cookie, authorization });
+      const response = await handler(transferRequest);
+      results.push({ path, status: response.status, bodyUsed: transferRequest.bodyUsed });
+    }
+    assert.equal((await handler(request(path, "POST", {}, false, { cookie }))).status, 400, "cookie-only requests reach input validation");
+    assert.equal((await handler(request(path, "POST", {}, false))).status, 401);
+  }
+  assert.deepEqual(results, results.map(({ path }) => ({ path, status: 401, bodyUsed: false })), "explicit credentials must not reach snapshot processing");
+  assert.deepEqual(database.listAuditEvents(), before);
 });
 
 test("channel API protects credentials, checks revisions, and tests without queue records", async (context) => {

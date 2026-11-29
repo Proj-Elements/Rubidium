@@ -3,7 +3,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getCookieValue, isValidSessionToken } from "@/lib/auth";
+import { requestHasBrowserSession } from "@/lib/auth";
 import { encryptExport, MAX_TRANSFER_BYTES } from "@/lib/data-transfer";
 import { connection } from "@/lib/db/core";
 import { DomainError } from "@/lib/errors";
@@ -39,7 +39,7 @@ async function createExportSnapshot(): Promise<Buffer> {
 }
 
 export const POST = apiRoute(async (request: Request) => {
-  if (!isValidSessionToken(getCookieValue(request.headers.get("cookie")))) return jsonError("请使用浏览器会话导出数据", 401);
+  if (!requestHasBrowserSession(request)) return jsonError("请使用浏览器会话导出数据", 401);
   const blocked = requireSameOriginMutation(request);
   if (blocked) return blocked;
   const result = schema.safeParse(await requestBody(request));

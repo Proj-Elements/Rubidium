@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getCookieValue, isValidSessionToken } from "@/lib/auth";
+import { requestHasBrowserSession } from "@/lib/auth";
 import { decryptExport, importDatabaseSnapshot, MAX_IMPORT_BODY_BYTES } from "@/lib/data-transfer";
 import { apiRoute, jsonError, requestBody, requireSameOriginMutation, validationMessage } from "@/lib/http";
 import { privateFile, runtimeDataDir } from "@/lib/storage";
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 const schema = z.object({ passphrase: z.string().min(1).max(200), envelope: z.unknown() }).strict();
 
 export const POST = apiRoute(async (request: Request) => {
-  if (!isValidSessionToken(getCookieValue(request.headers.get("cookie")))) return jsonError("请使用浏览器会话导入数据", 401);
+  if (!requestHasBrowserSession(request)) return jsonError("请使用浏览器会话导入数据", 401);
   const blocked = requireSameOriginMutation(request, MAX_IMPORT_BODY_BYTES);
   if (blocked) return blocked;
   const result = schema.safeParse(await requestBody(request, MAX_IMPORT_BODY_BYTES));
