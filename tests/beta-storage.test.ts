@@ -49,3 +49,17 @@ test("preflight treats dangling legacy file links as v1 data markers", () => {
     assert.deepEqual(readdirSync(directory), ["barker.sqlite"]);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test("preflight recognizes sqlite-prefixed user objects in a schema0 database", () => {
+  for (const definition of ["CREATE TABLE sqliteXlegacy(value TEXT)", "CREATE VIEW sqliteXlegacy AS SELECT 'preserve me' value"]) {
+    const directory = mkdtempSync(join(tmpdir(), "rubidium-beta-user-schema-"));
+    try {
+      const database = new DatabaseSync(join(directory, "rubidium.sqlite"));
+      database.exec(definition);
+      database.close();
+      const original = inventory(directory);
+      assert.throws(() => assertV2DataDirectory(directory), /Unsupported database schema 0/);
+      assert.deepEqual(inventory(directory), original);
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+  }
+});

@@ -118,6 +118,9 @@ test("imports still reject extra or altered table, view, and trigger definitions
     table: "CREATE TABLE extra_table (id TEXT)",
     view: "CREATE VIEW extra_view AS SELECT id FROM tasks",
     trigger: "CREATE TRIGGER extra_trigger AFTER INSERT ON tasks BEGIN DELETE FROM devices; END",
+    sqlite_prefixed_table: "CREATE TABLE sqliteXextra (id TEXT)",
+    sqlite_prefixed_view: "CREATE VIEW sqliteXextra AS SELECT id FROM tasks",
+    sqlite_prefixed_trigger: "CREATE TRIGGER sqliteXextra AFTER INSERT ON tasks BEGIN DELETE FROM devices; END",
     altered_table: "ALTER TABLE tasks ADD COLUMN unexpected TEXT",
   };
   for (const [name, sql] of Object.entries(definitions)) {

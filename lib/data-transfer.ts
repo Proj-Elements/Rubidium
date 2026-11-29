@@ -106,9 +106,9 @@ function validateSnapshot(path: string): void {
     if (integrity !== "ok" || source.prepare("PRAGMA foreign_key_check").all().length) throw new DomainError("导出数据校验失败");
     // Only rows are imported; source index definitions never replace the runtime indexes.
     const schema = (database: DatabaseSync) => database.prepare(`SELECT type, name, tbl_name, sql FROM main.sqlite_schema
-      WHERE type IN ('table', 'view', 'trigger') AND name NOT LIKE 'sqlite_%' ORDER BY type, name`).all();
+      WHERE type IN ('table', 'view', 'trigger') AND name NOT GLOB 'sqlite_*' ORDER BY type, name`).all();
     if (JSON.stringify(schema(source)) !== JSON.stringify(schema(target))) throw new DomainError("导出数据库结构与当前 Rubidium 不兼容");
-    if (TABLES.length !== source.prepare("SELECT COUNT(*) count FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").get()?.count) {
+    if (TABLES.length !== source.prepare("SELECT COUNT(*) count FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*'").get()?.count) {
       throw new DomainError("导出数据库结构无效");
     }
 
