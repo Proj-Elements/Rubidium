@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { changePassword, clientKeyFor, createApiToken, createSessionToken, getCookieValue, isValidSessionToken, loginRetryAfter, requestUsesHttps, setSessionCookie } from "@/lib/auth";
+import { changePassword, clientKeyFor, createApiToken, createSessionToken, loginRetryAfter, requestHasBrowserSession, requestUsesHttps, setSessionCookie } from "@/lib/auth";
 import { revokeCredential, securityState } from "@/lib/db";
 import { DomainError } from "@/lib/errors";
 import { MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
@@ -14,7 +14,7 @@ const schema = z.discriminatedUnion("action", [
 ]);
 
 export const GET = apiRoute(async (request: Request) => {
-  if (!isValidSessionToken(getCookieValue(request.headers.get("cookie")))) return jsonError("请使用浏览器会话管理访问权限", 401);
+  if (!requestHasBrowserSession(request)) return jsonError("请使用浏览器会话管理访问权限", 401);
   const pageValue = new URL(request.url).searchParams.get("page") ?? "1";
   const page = Number(pageValue);
   if (!/^\d+$/.test(pageValue) || !Number.isSafeInteger(page) || page < 1 || page > 1_000_000) return jsonError("无效的分页参数", 400);
@@ -22,7 +22,7 @@ export const GET = apiRoute(async (request: Request) => {
 });
 
 export const POST = apiRoute(async (request: Request) => {
-  if (!isValidSessionToken(getCookieValue(request.headers.get("cookie")))) return jsonError("请使用浏览器会话管理访问权限", 401);
+  if (!requestHasBrowserSession(request)) return jsonError("请使用浏览器会话管理访问权限", 401);
   const blocked = requireSameOriginMutation(request);
   if (blocked) return blocked;
   const result = schema.safeParse(await requestBody(request));

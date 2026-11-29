@@ -74,6 +74,15 @@ test("Bearer schemes are case-insensitive and declared tokens retain their scope
   assert.equal(auth.requestIsAuthorized(new Request("http://localhost/api/tasks", { headers: { cookie } })), true);
 });
 
+test("unsupported or malformed explicit authorization cannot fall back to a session cookie", () => {
+  const cookie = `rubidium_session=${auth.createSessionToken()}`;
+  for (const authorization of ["", "Basic invalid-credential", "Bearer=invalid-credential", "BearerInvalid"]) {
+    assert.equal(auth.requestIsAuthorized(new Request("http://localhost/api/tasks", {
+      method: "POST", headers: { authorization, cookie },
+    })), false, JSON.stringify(authorization));
+  }
+});
+
 test("changing the password invalidates persisted sessions across process restarts", () => {
   const dir = mkdtempSync(join(tmpdir(), "barker-password-rotation-"));
   const execute = (password: string, code: string) => spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", code], {

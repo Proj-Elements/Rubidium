@@ -230,6 +230,27 @@ test("a lowercase read-only Bearer token cannot fall back to a browser cookie fo
   assert.equal((await tasks.GET(request("/api/tasks", "GET", undefined, false, { authorization: `bearer ${token}` }))).status, 200);
 });
 
+test("browser-only security and audit reject explicit credentials even alongside a valid cookie", async () => {
+  const token = auth.createApiToken("Browser-only boundary reader", "read", 1);
+  const cookie = `rubidium_session=${auth.createSessionToken()}`;
+  const raw = database.__rawDatabaseForTests();
+  const count = raw.prepare("SELECT COUNT(*) total FROM api_tokens").get()?.total;
+  for (const authorization of [`bearer ${token}`, "Bearer revoked-credential", "Bearer", "Basic invalid-credential", ""]) {
+    const headers = { cookie, authorization };
+    const securityResponse = await security.GET(request("/api/security", "GET", undefined, false, headers));
+    const auditResponse = await audit.GET(request("/api/audit", "GET", undefined, false, headers));
+    const response = await security.POST(request("/api/security", "POST", {
+      action: "token", name: "Forbidden escalation", scope: "write", days: 0,
+    }, false, headers));
+    assert.deepEqual({
+      statuses: [securityResponse.status, auditResponse.status, response.status],
+      tokenCount: raw.prepare("SELECT COUNT(*) total FROM api_tokens").get()?.total,
+    }, { statuses: [401, 401, 401], tokenCount: count });
+  }
+  assert.equal((await security.GET(request("/api/security", "GET", undefined, false, { cookie }))).status, 200);
+  assert.equal((await audit.GET(request("/api/audit", "GET", undefined, false, { cookie }))).status, 200);
+});
+
 test("channel API protects credentials, checks revisions, and tests without queue records", async (context) => {
   const payload = {
     name: "API Ntfy", type: "ntfy", endpoint: "https://ntfy.example/base", topic: "api_alerts", credential: "private-channel-token",

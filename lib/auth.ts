@@ -311,12 +311,18 @@ export function getCookieValue(header: string | null, name = AUTH_COOKIE): strin
 
 export function requestIsAuthorized(request: Request): boolean {
   const authorization = request.headers.get("authorization");
-  if (authorization && /^Bearer(?:\s|$)/i.test(authorization)) {
-    // A declared Bearer credential must never fall back to a more privileged cookie.
+  if (authorization !== null) {
+    // An explicit credential must never fall back to a more privileged cookie.
     const value = /^Bearer +(\S+)$/i.exec(authorization)?.[1];
     if (!value || value.length > 128) return false;
     return apiTokenValid(createHash("sha256").update(value).digest("hex"), !["GET", "HEAD"].includes(request.method));
   }
+  return requestHasBrowserSession(request);
+}
+
+/** Authorize browser-only operations; any explicit Authorization header excludes cookie fallback. */
+export function requestHasBrowserSession(request: Request): boolean {
+  if (request.headers.has("authorization")) return false;
   return isValidSessionToken(getCookieValue(request.headers.get("cookie")));
 }
 
