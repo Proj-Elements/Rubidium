@@ -17,6 +17,7 @@ const rules = [
   [/^lib\/db(?:\.ts|\/)/, ["auth", "db-init", "scheduler", "workflow", "api", "persistence", "shutdown", "data-tools", "data-transfer", "repairs", "backend-review", "mcp", "beta-notification"]],
   [/^lib\/types\.ts$/, ["bark", "ntfy", "cron", "cron-review", "validation", "scheduler", "workflow", "api", "ui", "data-tools", "repairs", "db-init", "persistence", "backend-review", "beta-notification"]],
   [/^lib\/(contracts|logging)\.ts$/, ["http", "api", "ui", "auth", "repairs"]],
+  [/^lib\/(errors|logging)\.ts$/, ["logging"]],
   [/^lib\/validation\.ts$/, ["validation", "api", "workflow"]],
   [/^app\/api\/mcp\//, ["mcp"]],
   [/^lib\/http\.ts$|^app\/api\//, ["http", "api"]],

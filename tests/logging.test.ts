@@ -78,3 +78,24 @@ test("credential redaction cannot rewrite JSON field syntax", (context) => {
     setLogSecret(source, null);
   }
 });
+
+test("multibyte logs stay under the UTF-8 byte limit", (context) => {
+  const output = context.mock.method(console, "error", () => {});
+  logError("delivery.failed", new Error("投递失败".repeat(1500)), { attempt: 1 });
+  const [message] = output.mock.calls[0].arguments as [string];
+  assert.equal(JSON.parse(message).event, "delivery.failed");
+  assert.ok(Buffer.byteLength(message) <= 8192, `log record is ${Buffer.byteLength(message)} bytes`);
+});
+
+test("non-JSON error codes do not interrupt failure logging", (context) => {
+  const output = context.mock.method(console, "error", () => {});
+  const circular: { cause?: unknown } = {};
+  circular.cause = circular;
+  for (const code of [17n, circular]) {
+    logError("scheduler.delivery.failed", Object.assign(new Error("storage unavailable"), { code }));
+    const [message] = output.mock.calls.at(-1)!.arguments as [string];
+    const record = JSON.parse(message);
+    assert.equal(record.message, "storage unavailable");
+    assert.equal(record.code, typeof code === "bigint" ? "17" : undefined);
+  }
+});

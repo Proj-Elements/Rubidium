@@ -22,8 +22,10 @@ export function __logSecretSourceCountForTests(prefix = ""): number {
 }
 
 export function logError(event: string, error: unknown, context: Record<string, string | number> = {}): void {
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
   const detail = error instanceof Error
-    ? { name: error.name, message: error.message, stack: error.stack, code: "code" in error ? error.code : undefined }
+    ? { name: error.name, message: error.message, stack: error.stack,
+      code: typeof code === "bigint" ? String(code) : typeof code === "number" || typeof code === "string" ? code : undefined }
     : { message: String(error) };
   const secrets = [...new Set(secretsBySource.values())];
   const entry = { timestamp: new Date().toISOString(), level: "error", event, ...context, ...detail };
@@ -33,8 +35,8 @@ export function logError(event: string, error: unknown, context: Record<string, 
   do {
     message = JSON.stringify(entry, (_key, value: unknown) => typeof value === "string" ? redactSecrets(value, secrets, maximumLength) : value);
     maximumLength = Math.floor(maximumLength / 2);
-  } while (message.length > MAX_LOG_LENGTH && maximumLength > 0);
-  if (message.length > MAX_LOG_LENGTH) {
+  } while (Buffer.byteLength(message) > MAX_LOG_LENGTH && maximumLength > 0);
+  if (Buffer.byteLength(message) > MAX_LOG_LENGTH) {
     message = JSON.stringify({ timestamp: entry.timestamp, level: "error", event: redactSecrets(event, secrets, 100),
       message: redactSecrets(detail.message, secrets), truncated: true });
   }

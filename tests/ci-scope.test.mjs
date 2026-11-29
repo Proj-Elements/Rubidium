@@ -64,6 +64,10 @@ test("MCP route changes select MCP protocol and permission tests", () => {
   assert.ok(selectChecks(["app/api/mcp/route.ts"]).tests.includes("tests/mcp.test.ts"));
 });
 
+test("logger and redaction changes run the structured logging regressions", () => {
+  for (const file of ["lib/logging.ts", "lib/errors.ts"]) assert.ok(selectChecks([file]).tests.includes("tests/logging.test.ts"));
+});
+
 test("shared types select every importing test owner", () => {
   assert.deepEqual(selectChecks(["lib/types.ts"]), {
     tests: ["tests/api.test.ts", "tests/backend-review.test.ts", "tests/bark.test.ts", "tests/beta-notification.test.ts", "tests/cron-review.test.ts", "tests/cron.test.ts", "tests/data-tools.test.mjs", "tests/db-init.test.ts", "tests/ntfy.test.ts", "tests/persistence.test.ts", "tests/repairs.test.ts", "tests/scheduler.test.ts", "tests/ui.test.ts", "tests/validation.test.ts", "tests/workflow.test.ts"],
