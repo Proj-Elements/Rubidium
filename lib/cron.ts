@@ -146,6 +146,28 @@ function lowerBound(values: number[], target: number): number {
   return left;
 }
 
+/** Share parsed clock slots and Croner searches within one forecast request. */
+function forecastSchedule(expression: string, timeZone: string) {
+  const schedule = cronSchedule(expression, timeZone);
+  const pattern = new CronPattern(expression, timeZone, { mode: "5-part" });
+  const slots: number[] = [];
+  for (let hour = 0; hour < 24; hour += 1) {
+    if (!pattern.hour[hour]) continue;
+    for (let minute = 0; minute < 60; minute += 1) {
+      if (pattern.minute[minute]) slots.push((hour * 60 + minute) * 60_000);
+    }
+  }
+  const searches = new Map<number, Date | null>();
+  return {
+    slots,
+    nextRun(after: Date) {
+      const time = after.getTime();
+      if (!searches.has(time)) searches.set(time, schedule.nextRun(after));
+      return searches.get(time)!;
+    },
+  };
+}
+
 export const FORECAST_BUDGET_MS = 150;
 
 export function upcomingWeekDetails(tasks: Iterable<ScheduledTask>, now = new Date(), options: {
@@ -167,6 +189,7 @@ export function upcomingWeekDetails(tasks: Iterable<ScheduledTask>, now = new Da
   const after = options.after && { time: Date.parse(options.after.time), taskId: options.after.taskId };
   const deadline = options.deadline ?? Infinity;
   let forecastTruncated = false;
+  const schedules = new Map<string, ReturnType<typeof forecastSchedule>>();
   const days: Array<Array<{ taskId: string; occurrenceAt: string }>> = Array.from({ length: 7 }, () => []);
   const totals = Array<number>(7).fill(0);
   const add = (taskId: string, time: number) => {
@@ -192,15 +215,13 @@ export function upcomingWeekDetails(tasks: Iterable<ScheduledTask>, now = new Da
     let cursor: Date | null = new Date(task.nextRunAt);
     if (cursor.getTime() >= end) continue;
     const zone = task.timeZone ?? SCHEDULE_TIME_ZONE;
-    const schedule = cronSchedule(task.cron, zone);
-    const pattern = new CronPattern(task.cron, zone, { mode: "5-part" });
-    const slots: number[] = [];
-    for (let hour = 0; hour < 24; hour += 1) {
-      if (!pattern.hour[hour]) continue;
-      for (let minute = 0; minute < 60; minute += 1) {
-        if (pattern.minute[minute]) slots.push((hour * 60 + minute) * 60_000);
-      }
+    const key = JSON.stringify([zone, task.cron]);
+    let schedule = schedules.get(key);
+    if (!schedule) {
+      schedule = forecastSchedule(task.cron, zone);
+      schedules.set(key, schedule);
     }
+    const { slots } = schedule;
     let remaining = task.repeatCount === null ? Infinity : Math.max(0, task.repeatCount - task.queuedCount);
     if (remaining === Infinity && cursor.getTime() < nowTime) cursor = nextTaskDate(task, new Date(nowTime - 1));
     while (cursor && remaining > 0 && cursor.getTime() < end) {

@@ -4,6 +4,30 @@ import { Cron } from "croner";
 import { calendarDays, localDateString, nextTaskDate, previewSchedule, upcomingWeekDetails } from "../lib/cron";
 import type { ScheduledTask, TaskInput } from "../lib/types";
 
+test("repeated schedules share calendar searches without mixing task limits or time zones", (context) => {
+  const next = context.mock.method(Cron.prototype, "nextRun");
+  const now = new Date("2030-11-03T00:00:00Z");
+  const tasks: ScheduledTask[] = Array.from({ length: 100 }, (_, index) => ({
+    id: `task-${String(index).padStart(3, "0")}`, name: "Repeated schedule", status: "active", preset: "custom",
+    cron: "* * * * *", timeZone: "UTC", nextRunAt: now.toISOString(), pausedAt: null,
+    repeatCount: null, queuedCount: 0, endDate: null, skipDates: [], includeDates: [],
+  }));
+  const details = upcomingWeekDetails(tasks, now, { timeZone: "UTC" });
+  assert.deepEqual(details.upcomingDays.map((day) => day.total), Array<number>(7).fill(100 * 1440));
+  assert.deepEqual(details.upcoming.slice(0, 4).map((item) => item.taskId), tasks.slice(0, 4).map((task) => task.id));
+  assert.ok(next.mock.callCount() <= 10, `repeated calendar searches: ${next.mock.callCount()} Croner calls`);
+
+  const mixed: ScheduledTask[] = [
+    { ...tasks[0], cron: "0 9 * * *", repeatCount: 2 },
+    { ...tasks[1], cron: "0 9 * * *", repeatCount: 4 },
+    { ...tasks[2], cron: "0 9 * * *", timeZone: "Asia/Kathmandu", repeatCount: 3 },
+  ].map((task) => ({ ...task, nextRunAt: nextTaskDate(task, new Date(now.getTime() - 1)).toISOString() }));
+  const combined = upcomingWeekDetails(mixed, now, { timeZone: "UTC", perDay: 20 });
+  const separate = mixed.flatMap((task) => upcomingWeekDetails([task], now, { timeZone: "UTC", perDay: 20 }).upcoming)
+    .sort((left, right) => left.occurrenceAt.localeCompare(right.occurrenceAt) || left.taskId.localeCompare(right.taskId));
+  assert.deepEqual(combined.upcoming, separate);
+});
+
 test("a full year of additional workdays does not exhaust a single task's forecast budget", (context) => {
   const next = context.mock.method(Cron.prototype, "nextRun");
   const task: ScheduledTask = {
