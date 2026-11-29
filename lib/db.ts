@@ -8,7 +8,7 @@ import { BarkDeliveryError, barkPayload } from "./bark";
 import { barkSettingsSchema, settingsSchema } from "./validation";
 import { DomainError, redactSecrets } from "./errors";
 import { replaceLogSecrets, setLogSecret } from "./logging";
-import { connection, databasePath, statement, transaction } from "./db/core";
+import { AUTOMATIC_RETRY, connection, databasePath, statement, transaction } from "./db/core";
 import { auditEvent } from "./db/security";
 export { dataDirectory, databasePath, initializeDatabase, transaction } from "./db/core";
 export { auditEvent, listAuditEvents, persistSession, sessionExists, revokeOtherPasswordSessions, removeSession, securityState, passwordOverride, passwordRevision, savePasswordOverride, saveInitialPasswordOverride, saveApiToken, apiTokenValid, revokeCredential, PERMANENT_CREDENTIAL_EXPIRY } from "./db/security";
@@ -206,10 +206,20 @@ function advanceSchedule(row: TaskRow, now: Date, limit: number, deadline: numbe
   let status = row.status;
   let pausedAt = row.paused_at;
   let resumeAt = row.resume_at;
+  let calendar: TaskInput | undefined;
+  const scheduleInput = (): TaskInput => {
+    if (!calendar) {
+      try {
+        calendar = { name: row.name, startsAt: row.starts_at, preset: row.preset, cron: row.cron, timeZone: row.time_zone, endDate: row.end_date,
+          skipDates: taskFields.shape.skipDates.parse(JSON.parse(row.skip_dates)), includeDates: taskFields.shape.includeDates.parse(JSON.parse(row.include_dates)) };
+      } catch { throw new Error("Invalid schedule calendar dates"); }
+    }
+    return calendar;
+  };
   while (next) {
     if (pausedAt && next.toISOString() > pausedAt) {
       if (status === "active") {
-        next = previewSchedule({ ...taskFromRow(row), repeatCount: row.repeat_count === null ? null : Math.max(0, row.repeat_count - queued) }, new Date(resumeAt ?? timestamp), last)[0] ?? null;
+        next = previewSchedule({ ...scheduleInput(), repeatCount: row.repeat_count === null ? null : Math.max(0, row.repeat_count - queued) }, new Date(resumeAt ?? timestamp), last)[0] ?? null;
         pausedAt = null; resumeAt = null; through = timestamp;
         if (!next) { status = "completed"; break; }
       } else if (status === "archived") { next = null; pausedAt = null; break; }
@@ -219,7 +229,7 @@ function advanceSchedule(row: TaskRow, now: Date, limit: number, deadline: numbe
     if ((row.repeat_count !== null && queued >= row.repeat_count) || (row.end_date && localDateString(next, row.time_zone) > row.end_date)) {
       status = status === "archived" ? status : "completed"; next = null; break;
     }
-    const candidate: Date | null = row.preset === "once" ? null : (row.skip_dates !== "[]" || row.include_dates !== "[]") ? nextTaskDate(taskFromRow(row), next) : nextOccurrence(schedule, next);
+    const candidate: Date | null = row.preset === "once" ? null : (row.skip_dates !== "[]" || row.include_dates !== "[]") ? nextTaskDate(scheduleInput(), next) : nextOccurrence(schedule, next);
     const occurrenceAt = next.toISOString();
     queued += emit(next);
     produced += 1;
@@ -364,18 +374,18 @@ export function deleteTask(id: string, now = new Date(), expected?: number): boo
     return true;
   });
 }
-export function dueTaskRows(now: Date): Task[] {
+export function dueTaskRows(now: Date): Array<{ id: string }> {
   const boundary = new Date(now.getTime() - 60_000).toISOString();
-  const query = (recent: boolean) => statement(`SELECT * FROM tasks WHERE next_run_at IS NOT NULL AND
+  const query = (recent: boolean) => statement(`SELECT id FROM tasks WHERE next_run_at IS NOT NULL AND
     ((status = 'active' AND next_run_at <= ?) OR (paused_at IS NOT NULL AND next_run_at <= paused_at))
     AND next_run_at ${recent ? ">=" : "<"} ?
     AND (SELECT COUNT(*) FROM deliveries WHERE task_id = tasks.id AND status IN ('pending', 'sending')) < 1000
     ORDER BY last_queued_at IS NOT NULL, last_queued_at, next_run_at, id LIMIT 50`)
-    .all(now.toISOString(), boundary) as TaskRow[];
+    .all(now.toISOString(), boundary) as Array<{ id: string }>;
   const recent = query(true);
   const backlog = query(false);
   return Array.from({ length: Math.max(recent.length, backlog.length) }, (_, index) => [recent[index], backlog[index]])
-    .flat().filter((row): row is TaskRow => Boolean(row)).map((row) => taskFromRow(row));
+    .flat().filter(Boolean);
 }
 export function isolateInvalidTask(id: string, now: Date): void {
   statement("UPDATE tasks SET status = 'paused', paused_at = NULL, resume_at = NULL, last_error = ?, updated_at = ?, revision = revision + 1 WHERE id = ?")
@@ -383,8 +393,8 @@ export function isolateInvalidTask(id: string, now: Date): void {
 }
 export interface DeliverySummary { pending: number; retrying: number; nextRetryAt: string | null }
 export function deliverySummary(): DeliverySummary {
-  return statement(`SELECT COUNT(*) pending, COUNT(CASE WHEN attempts > 0 AND manual_only = 0 THEN 1 END) retrying,
-    MIN(CASE WHEN status = 'pending' AND attempts > 0 AND manual_only = 0 THEN next_attempt_at END) nextRetryAt
+  return statement(`SELECT COUNT(*) pending, COUNT(CASE WHEN ${AUTOMATIC_RETRY} THEN 1 END) retrying,
+    MIN(CASE WHEN status = 'pending' AND ${AUTOMATIC_RETRY} THEN next_attempt_at END) nextRetryAt
     FROM deliveries WHERE status IN ('pending', 'sending')`).get() as unknown as DeliverySummary;
 }
 export interface ClaimedDelivery { id: string; taskId: string; occurrenceAt: string; attempts: number; name: string; description: string; leaseUntil: string; deviceId: string; notification: string }
@@ -470,7 +480,7 @@ export function recentDeliveries(): Delivery[] { return deliveryRows("", [], 5, 
 export function listDeliveries(options: { page: number; pageSize: number; status?: DeliveryFilter; q?: string }): { deliveries: Delivery[]; total: number; page: number } {
   const conditions: string[] = [];
   const parameters: Array<string | number> = [];
-  if (options.status === "retrying") conditions.push("status IN ('pending', 'sending') AND attempts > 0");
+  if (options.status === "retrying") conditions.push(`status IN ('pending', 'sending') AND ${AUTOMATIC_RETRY}`);
   else if (options.status) { conditions.push("status = ?"); parameters.push(options.status); }
   if (options.q?.trim()) {
     conditions.push("(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')");

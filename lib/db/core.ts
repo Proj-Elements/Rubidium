@@ -8,6 +8,7 @@ const databaseFile = Buffer.from(`${runtimeDataDir}/${DATABASE_FILENAME}`);
 const statements = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
 const retryWait = new Int32Array(new SharedArrayBuffer(4));
 export { CURRENT_SCHEMA_VERSION } from "../storage-format.mjs";
+export const AUTOMATIC_RETRY = "attempts > 0 AND manual_only = 0";
 const INITIALIZATION_ATTEMPTS = 3;
 let db: DatabaseSync;
 let initialized = false;
@@ -96,7 +97,12 @@ export function initializeDatabase(): void {
     for (let attempt = 1; attempt <= INITIALIZATION_ATTEMPTS; attempt += 1) {
       try {
         db.exec("PRAGMA journal_mode=WAL;");
-        transaction(() => { if (databaseNeedsInitialization(db)) createSchema(); });
+        transaction(() => {
+          if (databaseNeedsInitialization(db)) createSchema();
+          db.exec(`CREATE INDEX IF NOT EXISTS deliveries_retry_order_idx ON deliveries
+            (manual_only, activity_at DESC, occurrence_at DESC, id, status, attempts)
+            WHERE status IN ('pending', 'sending') AND ${AUTOMATIC_RETRY}`);
+        });
         break;
       } catch (error) {
         if (!(error instanceof Error) || !/database is locked|database schema is locked/i.test(error.message) || attempt === INITIALIZATION_ATTEMPTS) throw error;

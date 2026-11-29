@@ -31,6 +31,23 @@ test("parallel process startup waits for SQLite schema initialization", async ()
   for (const result of results) assert.equal(result.code, 0, result.error);
 });
 
+test("an existing schema 6 database acquires the retry index without replacing its data", async () => {
+  const existing = mkdtempSync(join(directory, "alpha-"));
+  const path = join(existing, "rubidium.sqlite");
+  assert.equal((await startInitializer(existing)).code, 0);
+  const original = new DatabaseSync(path);
+  original.exec("DROP INDEX IF EXISTS deliveries_retry_order_idx; INSERT INTO runtime_state VALUES ('marker', 'kept')");
+  original.close();
+  const restarted = await startInitializer(existing);
+  assert.equal(restarted.code, 0, restarted.error);
+  const upgraded = new DatabaseSync(path, { readOnly: true });
+  try {
+    assert.ok(upgraded.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'deliveries_retry_order_idx'").get());
+    assert.equal(upgraded.prepare("SELECT value FROM runtime_state WHERE key = 'marker'").get()?.value, "kept");
+    assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version, 6);
+  } finally { upgraded.close(); }
+});
+
 test("importing server modules creates no database, directories or secrets", () => {
   const missing = join(directory, "import-only");
   const result = spawnSync(process.execPath, ["--import", "tsx", "--eval", "Promise.all([import('./lib/db.ts'), import('./lib/auth.ts'), import('./lib/scheduler.ts')])"], {

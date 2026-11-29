@@ -74,7 +74,7 @@ try {
     (SELECT COUNT(*) FROM deliveries WHERE task_id = ? AND status IN ('pending', 'sending')) taskTotal`);
   const listingPlans = Object.fromEntries([
     ["all", ""], ["pending", "WHERE status = 'pending'"],
-    ["retrying", "WHERE status IN ('pending', 'sending') AND attempts > 0"],
+    ["retrying", "WHERE status IN ('pending', 'sending') AND attempts > 0 AND manual_only = 0"],
   ].map(([name, where]) => [name, raw.prepare(`EXPLAIN QUERY PLAN SELECT * FROM deliveries ${where}
     ORDER BY activity_at DESC, occurrence_at DESC, id LIMIT 50`).all().map((row) => row.detail)]));
   await measure("settingsRead", () => db.readSettings());

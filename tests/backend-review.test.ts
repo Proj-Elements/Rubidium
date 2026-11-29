@@ -26,6 +26,41 @@ function pendingDelivery(deviceId = "default") {
   return db.listDeliveries({ page: 1, pageSize: 50 }).deliveries.find((delivery) => delivery.taskId === task.id)!;
 }
 
+test("retrying pages agree with queue summaries on messages held for manual repair", () => {
+  const delivery = pendingDelivery();
+  const claim = db.claimDelivery(due)!;
+  db.markDeliveryFailed(delivery.id, claim.leaseUntil, 1, "needs repair", due, undefined, true);
+  const retries = () => db.listDeliveries({ page: 1, pageSize: 10, status: "retrying" });
+  assert.equal(db.deliverySummary().pending, 1);
+  assert.equal(retries().total, db.deliverySummary().retrying);
+  assert.deepEqual(retries().deliveries, []);
+  db.retryDelivery(delivery.id, due);
+  assert.equal(retries().total, db.deliverySummary().retrying);
+  assert.deepEqual(retries().deliveries.map(({ id }) => id), [delivery.id]);
+});
+
+test("invalid queued notification metadata cannot block other due tasks", async () => {
+  const schedule = { name: "Due", startsAt: due.toISOString(), preset: "once" as const, cron: "0 9 * * *", repeatCount: 1 };
+  const broken = db.createTask(schedule, due);
+  const healthy = db.createTask(schedule, due);
+  db.__rawDatabaseForTests().prepare("UPDATE tasks SET notification = ? WHERE id = ?").run("{", broken.id);
+  await scheduler.enqueueDueOccurrences(due);
+  assert.equal(db.getTask(healthy.id)?.queuedCount, 1);
+  assert.equal(db.deliverySummary().pending, 2);
+});
+
+test("an unreadable calendar is isolated without losing a healthy reminder", async (context) => {
+  context.mock.method(console, "error", () => {});
+  const schedule = { name: "Due", startsAt: due.toISOString(), preset: "daily" as const, cron: "0 9 * * *", repeatCount: 2 };
+  const broken = db.createTask(schedule, due);
+  const healthy = db.createTask(schedule, due);
+  const raw = db.__rawDatabaseForTests();
+  raw.prepare("UPDATE tasks SET skip_dates = ? WHERE id = ?").run("{}", broken.id);
+  await scheduler.enqueueDueOccurrences(due);
+  assert.equal(raw.prepare("SELECT status FROM tasks WHERE id = ?").get(broken.id)?.status, "paused");
+  assert.equal(db.getTask(healthy.id)?.queuedCount, 1);
+});
+
 test("delivery edits in one clock tick reject stale content", () => {
   const original = pendingDelivery();
   db.editDelivery(original.id, "First edit", "", original.updatedAt, due);
