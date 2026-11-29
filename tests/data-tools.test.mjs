@@ -361,3 +361,24 @@ test("restore rejects a renamed v1 WAL database without adding sidecars to its b
     files.forEach((name, index) => assert.deepEqual(readFileSync(join(snapshot, name)), original[index]));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("a checkpointed v2 WAL backup remains unchanged and reusable after restore", async () => {
+  const { root, source } = fixture();
+  const snapshot = join(root, "snapshot");
+  try {
+    await backupData(source, snapshot);
+    const path = join(snapshot, "rubidium.sqlite");
+    const database = new DatabaseSync(path);
+    database.exec("PRAGMA journal_mode=WAL");
+    database.close();
+    const manifestPath = join(snapshot, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest.files["rubidium.sqlite"] = digest(path);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    const files = readdirSync(snapshot).sort();
+    await restoreData(snapshot, join(root, "first"));
+    assert.deepEqual(readdirSync(snapshot).sort(), files);
+    await restoreData(snapshot, join(root, "second"));
+    assert.equal(digest(path), manifest.files["rubidium.sqlite"]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

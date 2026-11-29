@@ -28,7 +28,7 @@ test("preflight rejects an incompatible schema in WAL over a schema6 main file w
 });
 
 test("preflight rejects orphaned database sidecars before initializing replacement storage", () => {
-  for (const suffix of ["-wal", "-shm"]) {
+  for (const suffix of ["-wal", "-shm", "-journal"]) {
     const directory = mkdtempSync(join(tmpdir(), "rubidium-beta-orphan-sidecar-"));
     try {
       // Expected: a missing main file does not authorize discarding sidecars.
@@ -48,6 +48,37 @@ test("preflight treats dangling legacy file links as v1 data markers", () => {
     assert.throws(() => assertV2DataDirectory(directory), /v1 data detected/);
     assert.deepEqual(readdirSync(directory), ["barker.sqlite"]);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("preflight preserves an isolated v1 rollback journal", () => {
+  const directory = mkdtempSync(join(tmpdir(), "rubidium-beta-v1-journal-"));
+  try {
+    writeFileSync(join(directory, "barker.sqlite-journal"), "legacy journal");
+    const original = inventory(directory);
+    assert.throws(() => assertV2DataDirectory(directory), /v1 data detected/);
+    assert.deepEqual(inventory(directory), original);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("preflight rechecks a failed probe only when another connection changed the inspected files", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "rubidium-beta-checkpoint-"));
+  const database = new DatabaseSync(join(directory, "rubidium.sqlite"));
+  try {
+    database.exec("PRAGMA journal_mode=WAL; PRAGMA user_version=6; PRAGMA wal_checkpoint(TRUNCATE)");
+    const prepare = DatabaseSync.prototype.prepare;
+    let probes = 0;
+    const probe = context.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
+      if (sql === "PRAGMA user_version" && ++probes === 1) {
+        database.exec("CREATE TABLE first_boot(value TEXT); PRAGMA wal_checkpoint(TRUNCATE)");
+        throw new Error("database disk image is malformed");
+      }
+      return prepare.call(this, sql);
+    });
+    assert.doesNotThrow(() => assertV2DataDirectory(directory));
+    probe.mock.restore();
+    database.exec("PRAGMA user_version=99; PRAGMA wal_checkpoint(TRUNCATE)");
+    assert.throws(() => assertV2DataDirectory(directory), /Unsupported database schema 99/);
+  } finally { database.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("preflight recognizes sqlite-prefixed user objects in a schema0 database", () => {

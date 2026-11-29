@@ -226,18 +226,18 @@ export async function restoreData(source, destination) {
     if (!names.includes(name)) throw new Error(`Unexpected backup file ${name}`);
     if (typeof expected !== "string" || !/^[a-f0-9]{64}$/.test(expected)) throw new Error(`Invalid checksum in backup manifest: ${name}`);
     regularFile(join(source, name));
-    if (await digest(join(source, name)) !== expected) throw new Error(`Backup checksum mismatch: ${name}`);
   }
   const listedFiles = new Set([...Object.keys(manifest.files), "manifest.json"]);
   if (readdirSync(source).some((name) => !listedFiles.has(name))) throw new Error("Backup contains unexpected files or files missing from its manifest");
-  assertV2DataDirectory(source);
-  verifyDatabase(join(source, "rubidium.sqlite"));
   createPrivateDirectory(destination);
   try {
-    for (const name of Object.keys(manifest.files)) {
-      copyFileSync(join(source, name), join(destination, name));
-      chmodSync(join(destination, name), 0o600);
+    for (const [name, expected] of Object.entries(manifest.files)) {
+      const copy = join(destination, name);
+      copyFileSync(join(source, name), copy);
+      chmodSync(copy, 0o600);
+      if (await digest(copy) !== expected) throw new Error(`Backup checksum mismatch: ${name}`);
     }
+    assertV2DataDirectory(destination);
     sealSnapshot(join(destination, "rubidium.sqlite"));
     const sourceVersion = verifyDatabase(join(destination, "rubidium.sqlite"));
     if (manifest.schemaVersion !== sourceVersion) throw new Error("Backup manifest schema version does not match the database");
