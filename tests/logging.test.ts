@@ -34,3 +34,47 @@ test("log redaction follows active credential sources without retaining rotation
   }
   assert.equal(__logSecretSourceCountForTests(prefix), 0);
 });
+
+test("oversized errors remain bounded, redacted JSON records", (context) => {
+  const source = "test:bounded:credential";
+  const credential = "bounded-log-fixture-credential";
+  const messages: string[] = [];
+  context.mock.method(console, "error", (message: string) => messages.push(message));
+  setLogSecret(source, credential);
+  try {
+    for (const padding of ["x".repeat(10_000), "\u0000\n\"\\".repeat(3000)]) {
+      const error = new Error(`${credential} ${padding}`);
+      logError("test.bounded", error, { deliveryId: "fixture-delivery", attempt: 2 });
+      const message = messages.pop()!;
+      assert.ok(message.length <= 8192);
+      const record = JSON.parse(message) as Record<string, unknown>;
+      assert.equal(record.event, "test.bounded");
+      assert.equal(record.deliveryId, "fixture-delivery");
+      assert.equal(record.attempt, 2);
+      assert.equal(record.name, "Error");
+      assert.match(String(record.message), /^\[redacted\]/);
+      assert.doesNotMatch(message, new RegExp(credential));
+      assert.ok(String(record.message).length < error.message.length);
+    }
+  } finally {
+    setLogSecret(source, null);
+  }
+});
+
+test("credential redaction cannot rewrite JSON field syntax", (context) => {
+  const source = "test:syntax:credential";
+  const credential = '"message":"';
+  const messages: string[] = [];
+  context.mock.method(console, "error", (message: string) => messages.push(message));
+  setLogSecret(source, credential);
+  try {
+    logError("test.syntax", new Error(credential), { deliveryId: "fixture-delivery" });
+    const record = JSON.parse(messages.pop()!) as Record<string, unknown>;
+    assert.equal(record.event, "test.syntax");
+    assert.equal(record.deliveryId, "fixture-delivery");
+    assert.equal(record.message, "[redacted]");
+    assert.equal(String(record.stack).includes(credential), false);
+  } finally {
+    setLogSecret(source, null);
+  }
+});

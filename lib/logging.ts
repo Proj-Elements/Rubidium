@@ -1,6 +1,7 @@
 import { redactSecrets } from "./errors";
 
 const secretsBySource = new Map<string, string>();
+const MAX_LOG_LENGTH = 8192;
 
 export function setLogSecret(source: string, value: string | null | undefined): void {
   if (value) secretsBySource.set(source, value);
@@ -25,5 +26,17 @@ export function logError(event: string, error: unknown, context: Record<string, 
     ? { name: error.name, message: error.message, stack: error.stack, code: "code" in error ? error.code : undefined }
     : { message: String(error) };
   const secrets = [...new Set(secretsBySource.values())];
-  console.error(redactSecrets(JSON.stringify({ timestamp: new Date().toISOString(), level: "error", event, ...context, ...detail }), secrets, 8192));
+  const entry = { timestamp: new Date().toISOString(), level: "error", event, ...context, ...detail };
+  // Redact values before serialization and shorten values rather than JSON syntax.
+  let maximumLength = MAX_LOG_LENGTH;
+  let message: string;
+  do {
+    message = JSON.stringify(entry, (_key, value: unknown) => typeof value === "string" ? redactSecrets(value, secrets, maximumLength) : value);
+    maximumLength = Math.floor(maximumLength / 2);
+  } while (message.length > MAX_LOG_LENGTH && maximumLength > 0);
+  if (message.length > MAX_LOG_LENGTH) {
+    message = JSON.stringify({ timestamp: entry.timestamp, level: "error", event: redactSecrets(event, secrets, 100),
+      message: redactSecrets(detail.message, secrets), truncated: true });
+  }
+  console.error(message);
 }
