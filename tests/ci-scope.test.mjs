@@ -25,6 +25,15 @@ test("database changes verify backups and new server modules receive owning chec
   assert.ok(selectChecks(["lib/new-module.ts"]).tests.includes("tests/api.test.ts"));
 });
 
+test("beta backend regressions remain selected for their source owners", () => {
+  for (const file of ["lib/scheduler.ts", "lib/db.ts", "lib/bark.ts", "lib/notification.ts", "lib/types.ts"]) {
+    assert.ok(selectChecks([file]).tests.includes("tests/beta-notification.test.ts"), file);
+  }
+  for (const file of ["lib/storage-format.mjs", "lib/storage-format.d.mts"]) {
+    assert.ok(selectChecks([file]).tests.includes("tests/beta-storage.test.ts"), file);
+  }
+});
+
 test("environment helper changes run their configuration tests and container smoke", () => {
   assert.deepEqual(selectChecks(["lib/environment.mjs"]), {
     tests: ["tests/environment.test.ts"], source: true, container: true, browser: false,
@@ -37,7 +46,7 @@ test("UI-only changes build the app without running backend suites", () => {
 
 test("scheduler changes select owning workflows and restart tests", () => {
   assert.deepEqual(selectChecks(["lib/scheduler.ts"]), {
-    tests: ["tests/backend-review.test.ts", "tests/ntfy.test.ts", "tests/persistence.test.ts", "tests/repairs.test.ts", "tests/scheduler.test.ts", "tests/shutdown.test.mjs", "tests/workflow.test.ts"],
+    tests: ["tests/backend-review.test.ts", "tests/beta-notification.test.ts", "tests/ntfy.test.ts", "tests/persistence.test.ts", "tests/repairs.test.ts", "tests/scheduler.test.ts", "tests/shutdown.test.mjs", "tests/workflow.test.ts"],
     source: true,
     container: true,
     browser: false,
@@ -57,7 +66,7 @@ test("MCP route changes select MCP protocol and permission tests", () => {
 
 test("shared types select every importing test owner", () => {
   assert.deepEqual(selectChecks(["lib/types.ts"]), {
-    tests: ["tests/api.test.ts", "tests/backend-review.test.ts", "tests/bark.test.ts", "tests/cron-review.test.ts", "tests/cron.test.ts", "tests/data-tools.test.mjs", "tests/db-init.test.ts", "tests/ntfy.test.ts", "tests/persistence.test.ts", "tests/repairs.test.ts", "tests/scheduler.test.ts", "tests/ui.test.ts", "tests/validation.test.ts", "tests/workflow.test.ts"],
+    tests: ["tests/api.test.ts", "tests/backend-review.test.ts", "tests/bark.test.ts", "tests/beta-notification.test.ts", "tests/cron-review.test.ts", "tests/cron.test.ts", "tests/data-tools.test.mjs", "tests/db-init.test.ts", "tests/ntfy.test.ts", "tests/persistence.test.ts", "tests/repairs.test.ts", "tests/scheduler.test.ts", "tests/ui.test.ts", "tests/validation.test.ts", "tests/workflow.test.ts"],
     source: true,
     container: true,
     browser: true,
@@ -65,7 +74,7 @@ test("shared types select every importing test owner", () => {
 });
 
 test("Ntfy modules select provider and dispatcher tests", () => {
-  assert.deepEqual(selectChecks(["lib/ntfy.ts", "lib/notification.ts"]).tests, ["tests/api.test.ts", "tests/bark.test.ts", "tests/mcp.test.ts", "tests/ntfy.test.ts", "tests/scheduler.test.ts"]);
+  assert.deepEqual(selectChecks(["lib/ntfy.ts", "lib/notification.ts"]).tests, ["tests/api.test.ts", "tests/bark.test.ts", "tests/beta-notification.test.ts", "tests/mcp.test.ts", "tests/ntfy.test.ts", "tests/scheduler.test.ts"]);
 });
 
 test("documentation-only changes do not trigger unrelated application checks", () => {
@@ -123,6 +132,6 @@ test("browser selection covers task and history contracts without unrelated glob
 
 test("storage format boundaries select all runtime and transfer owners", () => {
   const selected = selectChecks(["lib/storage-format.mjs"]);
-  assert.deepEqual(selected.tests, ["tests/data-tools.test.mjs", "tests/data-transfer.test.ts", "tests/db-init.test.ts", "tests/password-reset.test.ts", "tests/persistence.test.ts"]);
+  assert.deepEqual(selected.tests, ["tests/beta-storage.test.ts", "tests/data-tools.test.mjs", "tests/data-transfer.test.ts", "tests/db-init.test.ts", "tests/password-reset.test.ts", "tests/persistence.test.ts"]);
   assert.equal(selected.container, true);
 });
