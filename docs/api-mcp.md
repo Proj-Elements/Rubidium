@@ -1,13 +1,13 @@
 # Rubidium API 与 MCP
 
-本文对应 Rubidium `2.0.0-alpha`。HTTP API 收发 JSON；MCP 用的是官方 `@modelcontextprotocol/sdk` 的无状态 Streamable HTTP。默认服务地址是 `http://localhost:3000`，实际部署时换成你自己的 HTTPS 地址。
+本文对应 Rubidium `2.0.0-beta`。HTTP API 收发 JSON；MCP 用的是官方 `@modelcontextprotocol/sdk` 的无状态 Streamable HTTP。默认服务地址是 `http://localhost:3000`，实际部署时换成你自己的 HTTPS 地址。
 
 ## 鉴权与通用约定
 
 在「设置 → 访问安全」创建 API 凭据，使用凭据输入框右侧的复制按钮保存。原文只显示一次，关闭提示或刷新页面后无法再次查看；请勿公开凭据。
 
 - 普通数据 API 既接受 `Authorization: Bearer <API_TOKEN>`，也接受登录后的 `rubidium_session` Cookie。API token 在「设置 → 访问安全」里创建；`read` 权限只能发 `GET`/`HEAD`，`write` 权限可读可写。永久 token 的有效天数填 `0`，之后只能手动撤销。
-- `/api/security` 和 `/api/audit` 只认有效的浏览器会话 Cookie，不接受 Bearer token。会话通过 `/api/session` 创建。
+- 附带 `Authorization` 请求头的请求不会回退到 Cookie。`/api/security`、`/api/audit` 和网页导入导出只认有效的浏览器会话 Cookie；调用时不要附带该请求头。会话通过 `/api/session` 创建。
 - MCP 只接受 Bearer API token，不接受 Cookie。只读 token 可以发现工具、执行只读工具；写工具需要 `write` token。
 - JSON API 成功时返回该路由定义的 JSON 对象。输入有误、业务冲突和资源不存在统一返回 `{ "error": "..." }`；预期之外的故障返回脱敏的 500。经过 `apiRoute` 包装的响应会带上 `x-request-id`。
 - JSON 请求体最大 64 KiB。`POST`、`PUT`、`PATCH` 这类变更必须带 `Content-Type: application/json`，并通过同源检查；`DELETE` 同样会拒绝跨站来源。
@@ -80,7 +80,7 @@ curl -sS https://rubidium.example/api/tasks \
 | `PUT /api/settings` | 写权限 | `displayTimeZone`、`historyRetentionDays`（整数 `0–36500`，`0` 表示关闭自动清理）、`title`、`sound`、`group`、`icon`，外加必填的 `revision`。旧版 `endpoint`、`deviceKey`、`clearDeviceKey` 字段返回 `400`。 | `{ saved: true, revision }`。保留策略只会删超期的已结束记录，每批最多 100 条；待投递、重试中和发送中的记录不受影响。偏好修订号与各渠道修订号相互独立。错误：`400` 输入无效，`409` 修订冲突，`428` 缺少修订号。 |
 | `GET /api/channels` | 普通数据 API | 无 | `{ channels }`。包含可编辑类型和名称的默认 Bark/Ntfy 渠道，以及所有额外渠道；只返回 `credentialConfigured`，不返回凭据原文。 |
 | `POST /api/channels` | 写权限 | `{ name, type, endpoint, topic?, credential? }`；`type` 取 `bark` 或 `ntfy`。Bark 需要 Device Key；Ntfy 需要符合规则的 `topic`，token 可选。 | `201 { channel }`，只告诉你凭据配没配。用来新增额外渠道。错误：`400` 字段无效，`409` 额外渠道数量到顶了。 |
-| `PUT /api/channels` | 写权限 | 完整渠道字段，外加 `id` 和必填的 `revision`。`credential` 留空表示保留同类型的现有凭据；`clearCredential: true` 表示显式清除，这时不能再填新凭据。用 `id: "default"` 可以改默认渠道的名称、Bark/Ntfy 类型和配置；切到 Bark 时要提供 Device Key。 | `{ channel }`，凭据永远不回显。错误：`400` 输入无效，`404` ID 不存在，`409` 修订冲突，`428` 缺少修订号。 |
+| `PUT /api/channels` | 写权限 | 完整渠道字段，外加 `id` 和必填的 `revision`。类型和服务地址不变时，`credential` 留空表示保留现有凭据。更换 Bark 地址要重新填写 Device Key；更换已设 token 的 Ntfy 地址要重新填写凭据或设置 `clearCredential: true`。显式清除时不能同时填入新凭据。`id: "default"` 表示默认渠道。 | `{ channel }`，凭据永远不回显。错误：`400` 输入无效，`404` ID 不存在，`409` 修订冲突，`428` 缺少修订号。 |
 | `DELETE /api/channels?id={id}` | 写权限 | 查询参数 `id`，请求头 `If-Match: <revision>`。 | `{ deleted: true }`。默认通知渠道不能删；被任务或待投递队列引用时返回 `409`，修订冲突也是 `409`，缺修订号是 `428`。 |
 | `POST /api/channels/{id}/test` | 写权限 | `{}` | `{ delivered: true }`。用存好的渠道配置真发一条测试通知，不会写投递历史。Bark 没配 Device Key 时返回 `400`，上游失败返回 `502`，渠道不存在返回 `404`。 |
 
@@ -146,4 +146,4 @@ MCP 的写工具直接调用现有的 API handler，不会绕过 API token scope
 
 ## 版本兼容
 
-当前 HTTP 路由不带版本前缀。`2.0.0-alpha` 明确移除 v1 兼容：`/api/devices` 和 `/api/settings/test` 返回 `404`，旧 `barker_session` Cookie 无效；渠道统一使用 `/api/channels` 与 `/api/channels/{id}/test`。任务的 `deviceId` 仍表示通知渠道 ID。alpha 期间契约可能继续调整；客户端应按所用发布版本对接，协议协商遵循 MCP SDK 声明的版本集合。服务存活检查使用 `/api/health`，实际工具列表以 `/api/mcp` 的 `tools/list` 为准。详见 [v2 发布说明](v2.0.0-alpha.md)。
+当前 HTTP 路由不带版本前缀。自 `2.0.0-alpha` 起不再兼容 v1：`/api/devices` 和 `/api/settings/test` 返回 `404`，旧 `barker_session` Cookie 无效；渠道统一使用 `/api/channels` 与 `/api/channels/{id}/test`。任务的 `deviceId` 仍表示通知渠道 ID。预发布期间契约可能继续调整；客户端应按所用发布版本对接，协议协商遵循 MCP SDK 声明的版本集合。服务存活检查使用 `/api/health`，实际工具列表以 `/api/mcp` 的 `tools/list` 为准。详见 [beta 发布说明](v2.0.0-beta.md)。

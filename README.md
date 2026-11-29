@@ -2,7 +2,7 @@
 
 Rubidium 是一个可以自己部署的定时提醒服务。你可以设一条只响一次的提醒，也可以让它每个工作日上午 9 点推送到 Bark 或 Ntfy。提醒和投递记录都能在网页上管理，也可以通过 HTTP API 或 MCP 接入自己的工具。
 
-当前版本为 **v2.0.0-alpha**，需要全新的数据目录或数据卷，不支持升级、导入或恢复 v1 数据。请保留原 v1 实例和数据；完整不兼容变更见 [v2 发布说明](docs/v2.0.0-alpha.md)。
+当前版本为 **v2.0.0-beta**。从 v2 alpha 更新前请先备份，再复用原 v2 数据卷；从 v1 试用则必须新建数据目录或卷，不支持导入或恢复 v1 数据。详见 [beta 发布说明](docs/v2.0.0-beta.md)。
 
 ## 用 Docker 镜像启动
 
@@ -14,10 +14,10 @@ Rubidium 是一个可以自己部署的定时提醒服务。你可以设一条�
 umask 077
 printf 'RUBIDIUM_SETUP_TOKEN=%s\n' "$(openssl rand -hex 32)" > rubidium.env
 docker login ghcr.io --username YOUR_GITHUB_USERNAME
-docker pull ghcr.io/proj-elements/rubidium:2.0.0-alpha
+docker pull ghcr.io/proj-elements/rubidium:2.0.0-beta
 docker run -d --name rubidium --init --restart unless-stopped --stop-timeout 30 \
   -p 127.0.0.1:3000:3000 --env-file rubidium.env \
-  -v rubidium-v2-data:/app/data ghcr.io/proj-elements/rubidium:2.0.0-alpha
+  -v rubidium-v2-data:/app/data ghcr.io/proj-elements/rubidium:2.0.0-beta
 ```
 
 ## 用 Docker Compose 从源码构建
