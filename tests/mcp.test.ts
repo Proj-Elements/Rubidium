@@ -75,10 +75,12 @@ test("MCP requires a valid Bearer API credential and exposes tools through Strea
 
   const tools = await rpc(readToken, "tools/list");
   assert.equal(tools.status, 200);
-  const names = ((await tools.json() as { result: { tools: Array<{ name: string }> } }).result.tools).map(({ name }) => name);
+  const definitions = (await tools.json() as { result: { tools: Array<{ name: string; annotations?: { idempotentHint?: boolean } }> } }).result.tools;
+  const names = definitions.map(({ name }) => name);
   assert.ok(names.includes("list_tasks"));
   assert.ok(names.includes("create_task"));
   assert.ok(names.includes("archive_task"));
+  assert.equal(definitions.find(({ name }) => name === "retry_delivery")?.annotations?.idempotentHint, false);
 });
 
 test("read-only credentials cannot create tasks, while write credentials use the existing API validation", async () => {
@@ -352,6 +354,7 @@ test("MCP preserves negotiation errors, parse errors, and notification responses
   for (const [extraHeaders, status] of [
     [{ accept: "text/event-stream" }, 406],
     [{ "content-type": "text/plain" }, 415],
+    [{ "content-type": "application/json; charset=utf-8, application/json" }, 415],
     [{ "content-length": String(MAX_REQUEST_BYTES + 1) }, 413],
   ] as const) {
     const request = new Request("http://localhost:3000/api/mcp", { method: "POST", headers: { ...headers, ...extraHeaders }, body: "{" });

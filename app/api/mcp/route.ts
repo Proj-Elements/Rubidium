@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { isJsonContentType } from "@modelcontextprotocol/sdk/shared/mediaType.js";
 import { z } from "zod";
 import packageMetadata from "../../../package.json";
 import { requestIsAuthorized } from "@/lib/auth";
@@ -189,7 +190,7 @@ function createServer(authorization: string): McpServer {
     title: "重试投递",
     description: "将仍处于等待状态的投递加入重试；已发送或已过期的记录会返回冲突。",
     inputSchema: idSchema,
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
   }, async ({ id }) => callApi(authorization, "POST", `/api/deliveries/${encodeURIComponent(id)}/retry`, retryDeliveryApi, {}, { params: Promise.resolve({ id }) }));
 
   server.registerTool("cancel_delivery", {
@@ -201,7 +202,7 @@ function createServer(authorization: string): McpServer {
 
   server.registerTool("get_overview", {
     title: "读取工作概览",
-    description: "读取排期、统计、近期投递和当前 Bark 地址；不会返回 Device Key。",
+    description: "读取排期、统计、近期投递和默认通知渠道状态；不返回渠道地址或凭据。",
     annotations: { readOnlyHint: true },
   }, async () => callApi(authorization, "GET", "/api/overview", overviewApi));
 
@@ -282,9 +283,8 @@ export const POST = apiRoute(async (request: Request): Promise<Response> => {
   try {
     await server.connect(transport);
     // Keep SDK negotiation errors; accepted JSON uses our bounded, strict UTF-8 parser.
-    const contentType = (request.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
     const accept = request.headers.get("accept") ?? "";
-    if (contentType !== "application/json" || !accept.includes("application/json") || !accept.includes("text/event-stream")) {
+    if (!isJsonContentType(request.headers.get("content-type")) || !accept.includes("application/json") || !accept.includes("text/event-stream")) {
       return await transport.handleRequest(request);
     }
     let parsedBody: unknown;

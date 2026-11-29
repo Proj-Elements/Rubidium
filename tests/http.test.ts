@@ -86,6 +86,16 @@ test("same-origin checks include the scheme and require a serialized HTTP origin
   })), null);
 });
 
+test("same-origin browser requests accept equivalent Host casing and default ports", () => {
+  for (const [origin, host] of [["http://rubidium.example", "Rubidium.Example:80"], ["https://rubidium.example", "rubidium.example:443"], ["https://rubidium.example:8443", "RUBIDIUM.example:8443"]]) {
+    const check = (authority: string) => requireSameOriginMutation(new Request(`${origin}/api/tasks`, {
+      method: "POST", headers: { origin, host: authority, "content-type": "application/json" }, body: "{}",
+    }));
+    assert.equal(check(host), null);
+    assert.equal(check("rubidium.example:444")?.status, 403);
+  }
+});
+
 test("unexpected backend failures map to 500 without exposing their message", async () => {
   const response = jsonErrorFrom(new Error("SQLITE_READONLY: sensitive path"));
   assert.equal(response.status, 500);

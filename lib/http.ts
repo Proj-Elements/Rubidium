@@ -100,8 +100,10 @@ export function requireSameOrigin(request: Request): NextResponse | null {
   if (origin) {
     try {
       const url = new URL(origin);
+      const host = request.headers.get("host")?.toLowerCase();
+      const matchesHost = host === url.host || (!url.port && host === `${url.hostname}:${url.protocol === "https:" ? "443" : "80"}`);
       if (url.origin !== origin || !["http:", "https:"].includes(url.protocol)
-        || url.protocol !== new URL(request.url).protocol || url.host !== request.headers.get("host")) {
+        || url.protocol !== new URL(request.url).protocol || !matchesHost) {
         return jsonError("跨站请求被拒绝", 403);
       }
     } catch {
