@@ -85,7 +85,6 @@ export async function processOneDelivery(
   try {
     settings = deliverySettings(item.deviceId, item.notification);
     await deliver(settings, item.name, item.description || "计划提醒时间已到。");
-    markDeliverySent(item.id, item.leaseUntil, completedAt());
   } catch (error) {
     if (!settings && !(error instanceof DomainError)) throw error;
     const nowCompleted = completedAt();
@@ -98,7 +97,10 @@ export async function processOneDelivery(
       extendEndpointCooldown(endpointStateKey(settings), Math.max(retryAt?.getTime() ?? 0, nowCompleted.getTime() + delay));
     }
     logError("delivery.failed", new Error(message), { deliveryId: item.id, attempt });
+    return true;
   }
+  // A storage fault after acknowledgement must keep the claim recoverable.
+  markDeliverySent(item.id, item.leaseUntil, completedAt());
   return true;
 }
 

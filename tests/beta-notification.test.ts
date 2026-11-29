@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, beforeEach, test } from "node:test";
+import { DEFAULT_SETTINGS } from "../lib/types";
+
+const directory = mkdtempSync(join(tmpdir(), "rubidium-beta-notification-"));
+process.env.RUBIDIUM_DATA_DIR = directory;
+let db: typeof import("../lib/db");
+let scheduler: typeof import("../lib/scheduler");
+before(async () => { db = await import("../lib/db"); scheduler = await import("../lib/scheduler"); });
+beforeEach(() => {
+  const raw = db.__rawDatabaseForTests();
+  raw.exec("DELETE FROM deliveries; DELETE FROM tasks; DELETE FROM devices WHERE id <> 'default'; DELETE FROM runtime_state;");
+  raw.exec("UPDATE devices SET type = 'bark', endpoint = 'https://bark.example', topic = '', device_key = 'test-credential' WHERE id = 'default'");
+  db.writeSettings(DEFAULT_SETTINGS);
+});
+after(() => rmSync(directory, { recursive: true, force: true }));
+
+const due = new Date("2030-01-01T01:00:00.000Z");
+function pendingDelivery(deviceId = "default") {
+  const task = db.createTask({
+    name: "Durable notification", startsAt: due.toISOString(), preset: "once", cron: "0 9 * * *", repeatCount: 1, deviceId,
+  }, new Date("2030-01-01T00:00:00.000Z"));
+  db.queueTaskBatch(task.id, due);
+  return db.listDeliveries({ page: 1, pageSize: 50 }).deliveries.find((delivery) => delivery.taskId === task.id)!;
+}
+
+function rejectAcknowledgementPersistence(): void {
+  db.__rawDatabaseForTests().exec(`CREATE TRIGGER reject_acknowledgement BEFORE UPDATE OF sent_count ON tasks
+    WHEN NEW.sent_count > OLD.sent_count BEGIN SELECT RAISE(ABORT, 'acknowledgement persistence unavailable'); END;`);
+}
+
+test("an acknowledgement persistence failure preserves its lease and counts one eventual delivery", async (context) => {
+  context.mock.method(console, "error", () => {});
+  const original = pendingDelivery();
+  const raw = db.__rawDatabaseForTests();
+  let requests = 0;
+  rejectAcknowledgementPersistence();
+  try {
+    await assert.rejects(scheduler.processOneDelivery(due, async () => { requests += 1; }), /acknowledgement persistence unavailable/);
+    const row = raw.prepare("SELECT status, attempts, lease_until, last_error FROM deliveries WHERE id = ?").get(original.id)!;
+    assert.equal(row.status, "sending");
+    assert.equal(row.attempts, 0);
+    assert.equal(row.lease_until, new Date(due.getTime() + 120_000).toISOString());
+    assert.equal(row.last_error, null);
+    assert.equal(db.deliveryAttempts(original.id)[0].outcome, "sending");
+    assert.equal(db.getTask(original.taskId)?.sentCount, 0);
+  } finally {
+    raw.exec("DROP TRIGGER reject_acknowledgement");
+  }
+  assert.equal(await scheduler.processOneDelivery(new Date(due.getTime() + 121_000), async () => { requests += 1; }), true);
+  assert.equal(requests, 2, "a lost durable acknowledgement can require an at-least-once retry");
+  assert.equal(db.getTask(original.taskId)?.sentCount, 1);
+  assert.equal(db.getTask(original.taskId)?.queuedCount, 1);
+  assert.deepEqual(db.deliveryAttempts(original.id).map((attempt) => attempt.outcome), ["sent", "interrupted"]);
+  assert.equal(db.listDeliveries({ page: 1, pageSize: 1 }).deliveries[0].attempts, 2);
+});
+
+test("an acknowledgement persistence failure makes the scheduler unhealthy", async (context) => {
+  context.mock.method(console, "error", () => {});
+  pendingDelivery();
+  rejectAcknowledgementPersistence();
+  try {
+    await scheduler.runSchedulerCycle(due, async () => {});
+    assert.equal(db.readRuntimeState("scheduler_error"), "cycle_failed");
+    assert.equal(scheduler.schedulerHealth(), false);
+  } finally {
+    db.__rawDatabaseForTests().exec("DROP TRIGGER reject_acknowledgement");
+  }
+});
