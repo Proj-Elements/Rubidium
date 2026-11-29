@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { clearSessionCookie, clientKeyFor, createSessionToken, getCookieValue, initializePassword, loginRetryAfter, MAX_SECRET_LENGTH, passwordIsConfigured, revokeSessionToken, requestIsAuthorized, requestUsesHttps, setSessionCookie, setupConfiguration, verifyPassword, verifySetupToken } from "@/lib/auth";
+import { clearSessionCookie, clientKeyFor, createSessionToken, getCookieValue, initializePassword, loginRetryAfter, MAX_SECRET_LENGTH, passwordIsConfigured, revokeSessionToken, requestHasBrowserSession, requestUsesHttps, setSessionCookie, setupConfiguration, verifyPassword, verifySetupToken } from "@/lib/auth";
 import { apiRoute, jsonError, jsonObjectBody, requestBody, requireSameOriginMutation } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export const GET = apiRoute(async (request: Request): Promise<NextResponse> => {
   const initialized = passwordIsConfigured();
   const setup = setupConfiguration();
-  return NextResponse.json({ authenticated: requestIsAuthorized(request), initialized, setupEnabled: setup.enabled, setupTokenRequired: setup.tokenRequired });
+  return NextResponse.json({ authenticated: requestHasBrowserSession(request), initialized, setupEnabled: setup.enabled, setupTokenRequired: setup.tokenRequired });
 });
 
 export const POST = apiRoute(async (request: Request): Promise<NextResponse> => {
@@ -41,6 +41,7 @@ export const POST = apiRoute(async (request: Request): Promise<NextResponse> => 
 });
 
 export const DELETE = apiRoute(async (request: Request): Promise<NextResponse> => {
+  if (request.headers.has("authorization")) return jsonError("请使用浏览器会话退出登录", 401);
   const blocked = requireSameOriginMutation(request);
   if (blocked) return blocked;
   const response = NextResponse.json({ authenticated: false });

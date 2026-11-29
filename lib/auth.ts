@@ -263,13 +263,12 @@ export function loginRetryAfter(clientKey: string, now = Date.now()): number {
 }
 
 export function createSessionToken(now = Date.now()): string {
-  initializeAuth();
   const id = randomUUID();
   const exp = now + SESSION_DURATION_SECONDS * 1000;
-  persistSession(id, exp, passwordFingerprint, now);
-  auditEvent("session.create", id);
   const payload = Buffer.from(JSON.stringify({ id, exp })).toString("base64url");
-  return `${payload}.${sign(payload)}`;
+  const token = `${payload}.${sign(payload)}`;
+  persistSession(id, exp, passwordFingerprint, now);
+  return token;
 }
 
 export function isValidSessionToken(token: string | null | undefined, now = Date.now()): boolean {

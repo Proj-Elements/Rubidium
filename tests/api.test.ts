@@ -66,6 +66,30 @@ test("password login sets an HttpOnly session and logout clears it", async () =>
   assert.equal((await (await session.GET(request("/api/session", "GET", undefined, false, { cookie }))).json()).authenticated, false);
 });
 
+test("session status describes the browser session, not an API credential", async () => {
+  const authorization = `Bearer ${auth.createApiToken("Session status reader", "read", 1)}`;
+  const cookie = `rubidium_session=${auth.createSessionToken()}`;
+  for (const [headers, authenticated] of [[{ authorization }, false], [{ cookie, authorization }, false], [{ cookie }, true]] as const) {
+    const response = await session.GET(request("/api/session", "GET", undefined, false, headers));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).authenticated, authenticated);
+  }
+});
+
+test("logout only clears cookies for browser requests and remains idempotent without a session", async () => {
+  const authorization = `Bearer ${auth.createApiToken("Logout client", "read", 1)}`;
+  const cookie = `rubidium_session=${auth.createSessionToken()}`;
+  const logout = (headers: Record<string, string>) => session.DELETE(request("/api/session", "DELETE", undefined, false, headers));
+  const explicitHeaders: Record<string, string>[] = [{ authorization }, { authorization, cookie }];
+  for (const headers of explicitHeaders) {
+    const response = await logout(headers);
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.has("set-cookie"), false);
+  }
+  assert.equal(auth.isValidSessionToken(auth.getCookieValue(cookie)), true);
+  assert.equal((await logout({})).status, 200);
+});
+
 test("repeated wrong logins lock out further guesses including correct passwords", async () => {
   let failed: Response | undefined;
   for (let attempt = 0; attempt < 5; attempt += 1) failed = await session.POST(request("/api/session", "POST", { password: "wrong password" }, false));

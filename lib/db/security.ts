@@ -35,6 +35,7 @@ export function persistSession(id: string, expiresAt: number, fingerprint: strin
     statement("DELETE FROM sessions WHERE expires_at <= ? OR fingerprint != ?").run(now, fingerprint);
     statement("INSERT INTO sessions (id, expires_at, fingerprint) VALUES (?, ?, ?)").run(id, expiresAt, fingerprint);
     trimBrowserSessions();
+    auditEvent("session.create", id);
   });
 }
 

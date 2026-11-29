@@ -54,6 +54,21 @@ test("logout revokes the persisted session", () => {
   assert.equal(auth.isValidSessionToken(token), false);
 });
 
+test("failed session issuance leaves the existing session inventory intact", async () => {
+  const { connection } = await import("../lib/db/core");
+  const existing = auth.createSessionToken();
+  const database = connection();
+  const inventory = database.prepare("SELECT id FROM sessions ORDER BY id");
+  const before = inventory.all();
+  database.exec(`CREATE TEMP TRIGGER fail_session_audit BEFORE INSERT ON audit_events WHEN NEW.action = 'session.create'
+    BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`);
+  try {
+    assert.throws(() => auth.createSessionToken(), /audit unavailable/);
+    assert.deepEqual(inventory.all(), before);
+    assert.equal(auth.isValidSessionToken(existing), true);
+  } finally { database.exec("DROP TRIGGER fail_session_audit"); }
+});
+
 test("Bearer schemes are case-insensitive and declared tokens retain their scope over cookies", () => {
   const readToken = auth.createApiToken("Auth scope reader", "read", 1);
   const writeToken = auth.createApiToken("Auth scope writer", "write", 1);
