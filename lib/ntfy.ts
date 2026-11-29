@@ -47,7 +47,7 @@ export async function sendNtfy(
         scope: status === 413 ? "payload" : "endpoint",
       });
     }
-    const text = await responseText(response, new DeliveryError("Ntfy API 响应过大，无法确认送达"));
+    const text = await responseText(response, (reason) => new DeliveryError(`Ntfy API ${reason}`));
     let result: unknown;
     try {
       result = JSON.parse(text) as unknown;

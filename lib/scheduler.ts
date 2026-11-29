@@ -1,4 +1,4 @@
-import { HISTORY_PRUNE_BATCH_SIZE, claimDelivery, coolingDownChannelIds, deliverySettings, dueTaskRows, endpointStateKey, extendEndpointCooldown, isolateInvalidTask, markDeliveryFailed, markDeliverySent, pruneHistory, queueTaskBatch, readRuntimeState, readSettings, writeRuntimeState } from "./db";
+import { HISTORY_PRUNE_BATCH_SIZE, claimDelivery, coolingDownChannelIds, deliverySettings, dueTaskRows, endpointStateKey, extendEndpointCooldown, isolateInvalidTask, markDeliveryFailed, markDeliverySent, pruneHistory, queueTaskBatch, readRuntimeState, readSettings, transaction, writeRuntimeState } from "./db";
 import { DeliveryError } from "./bark";
 import { DomainError, redactSecrets } from "./errors";
 import type { ChannelDeliverySettings } from "./types";
@@ -90,17 +90,30 @@ export async function processOneDelivery(
     const nowCompleted = completedAt();
     const message = redactSecrets(error instanceof Error ? error.message : "未知推送错误", [settings?.deviceKey ?? ""]);
     const retryAt = error instanceof DeliveryError ? error.retryAt : undefined;
-    // An in-flight failure must not put a repaired channel back on hold.
-    const endpointChanged = settings && error instanceof DeliveryError && error.scope === "endpoint"
-      && endpointStateKey(settings) !== endpointStateKey(deliverySettings(item.deviceId));
     // Invalid configuration must finish its claim and wait for repair, not lease recovery.
-    markDeliveryFailed(item.id, item.leaseUntil, attempt, message, nowCompleted, endpointChanged ? undefined : retryAt,
-      !settings || error instanceof DeliveryError && error.kind === "permanent" && !endpointChanged);
+    const permanent = !settings || error instanceof DeliveryError && error.kind === "permanent";
+    const markFailed = (endpointChanged = false) => markDeliveryFailed(item.id, item.leaseUntil, attempt, message, nowCompleted,
+      endpointChanged ? undefined : retryAt, permanent && !endpointChanged);
+    let recorded: boolean;
     if (settings && error instanceof DeliveryError && error.scope === "endpoint") {
-      const delay = error.kind === "permanent" ? 60_000 : 5000;
-      extendEndpointCooldown(endpointStateKey(settings), Math.max(retryAt?.getTime() ?? 0, nowCompleted.getTime() + delay));
-    }
-    logError("delivery.failed", new Error(message), { deliveryId: item.id, attempt });
+      const key = endpointStateKey(settings);
+      recorded = transaction(() => {
+        // An in-flight failure must not put a repaired channel back on hold.
+        let changed = false;
+        if (permanent || retryAt) {
+          try { changed = key !== endpointStateKey(deliverySettings(item.deviceId)); }
+          catch (lookupError) {
+            if (!(lookupError instanceof DomainError)) throw lookupError;
+            return markDeliveryFailed(item.id, item.leaseUntil, attempt, message, nowCompleted, undefined, true);
+          }
+        }
+        if (!markFailed(changed)) return false;
+        const delay = permanent ? 60_000 : 5000;
+        extendEndpointCooldown(key, Math.max(retryAt?.getTime() ?? 0, nowCompleted.getTime() + delay));
+        return true;
+      });
+    } else recorded = markFailed();
+    if (recorded) logError("delivery.failed", new Error(message), { deliveryId: item.id, attempt });
     return true;
   }
   // A storage fault after acknowledgement must keep the claim recoverable.

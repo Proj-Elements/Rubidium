@@ -129,3 +129,59 @@ test("a Bark application-level request timeout retries automatically and preserv
   assert.equal(db.getTask(original.taskId)?.sentCount, 1);
   assert.deepEqual(db.deliveryAttempts(original.id).map((attempt) => attempt.outcome), ["sent", "failed"]);
 });
+
+for (const retired of [false, true]) {
+  test(`a stale endpoint failure cannot cool a ${retired ? "retired" : "live"} channel after its replacement attempt succeeded`, async (context) => {
+    context.mock.method(console, "error", () => {});
+    const channel = db.saveChannel({ name: "Lease test", type: "bark", endpoint: "https://notify.example", credential: "fixture-key" });
+    const key = db.endpointStateKey(db.deliverySettings(channel.id));
+    const original = pendingDelivery(channel.id);
+    const recoveredAt = new Date(due.getTime() + 121_000);
+    let reject!: (error: Error) => void;
+    const response = new Promise<void>((_resolve, rejectResponse) => { reject = rejectResponse; });
+    const stale = scheduler.processOneDelivery(due, () => response);
+    try {
+      assert.equal(await scheduler.processOneDelivery(recoveredAt, async () => {}), true);
+      assert.equal(db.getTask(original.taskId)?.sentCount, 1);
+      assert.deepEqual(db.deliveryAttempts(original.id).map((attempt) => attempt.outcome), ["sent", "interrupted"]);
+      if (retired) {
+        db.deleteTask(original.taskId, recoveredAt);
+        db.permanentlyDeleteTask(original.taskId, db.getTask(original.taskId)!.revision);
+        db.removeChannel(channel.id, channel.revision);
+      }
+    } finally {
+      reject(new DeliveryError("old request throttled", { status: 429, retryAt: new Date(due.getTime() + 3_600_000) }));
+      await stale;
+    }
+    assert.equal(db.readRuntimeState(key), null);
+  });
+}
+
+test("a cooldown storage failure does not leave a partially recorded delivery failure", async (context) => {
+  context.mock.method(console, "error", () => {});
+  const original = pendingDelivery();
+  const raw = db.__rawDatabaseForTests();
+  raw.exec(`CREATE TRIGGER reject_cooldown BEFORE INSERT ON runtime_state WHEN NEW.key GLOB 'endpoint:*'
+    BEGIN SELECT RAISE(ABORT, 'cooldown persistence unavailable'); END`);
+  try {
+    await assert.rejects(scheduler.processOneDelivery(due, async () => { throw new DeliveryError("throttled", { status: 429 }); }), /cooldown persistence unavailable/);
+    const delivery = db.listDeliveries({ page: 1, pageSize: 1 }).deliveries[0];
+    assert.equal(delivery.status, "sending");
+    assert.equal(delivery.attempts, 0);
+    assert.equal(db.deliveryAttempts(original.id)[0].outcome, "sending");
+  } finally {
+    raw.exec("DROP TRIGGER reject_cooldown");
+  }
+  assert.equal(await scheduler.processOneDelivery(new Date(due.getTime() + 121_000), async () => {}), true);
+  assert.deepEqual(db.deliveryAttempts(original.id).map((attempt) => attempt.outcome), ["sent", "interrupted"]);
+});
+
+test("neither provider accepts a success acknowledgement containing invalid UTF-8", async () => {
+  for (const channelType of ["bark", "ntfy"] as const) {
+    const settings = { ...DEFAULT_SETTINGS, channelType, endpoint: "https://notify.example", topic: "alerts", deviceKey: "fixture-key" };
+    const prefix = channelType === "bark" ? '{"code":200,"message":"' : '{"id":"msg","event":"message","topic":"alerts","message":"';
+    const body = Buffer.concat([Buffer.from(prefix), Buffer.from([0xc3]), Buffer.from('"}')]);
+    await assert.rejects(sendNotification(settings, "Title", "Body", async () => new Response(body)),
+      (error: unknown) => error instanceof DeliveryError && error.kind === "transient" && /UTF-8/.test(error.message));
+  }
+});

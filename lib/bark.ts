@@ -39,9 +39,17 @@ export class BarkDeliveryError extends DeliveryError {
 }
 
 export function retryAfter(value: string | null, now = Date.now()): Date | undefined {
-  if (!value) return undefined;
-  const milliseconds = /^\d+$/.test(value.trim()) ? Number(value) * 1000 + now : Date.parse(value);
-  return Number.isFinite(milliseconds) && milliseconds > now ? new Date(Math.min(milliseconds, now + 7 * 86_400_000)) : undefined;
+  const text = value?.trim();
+  if (!text) return undefined;
+  const maximumSeconds = 7 * 86_400;
+  if (/^\d+$/.test(text)) {
+    const seconds = Math.min(Number(text), maximumSeconds);
+    return seconds > 0 ? new Date(now + seconds * 1000) : undefined;
+  }
+  const asctime = /^[a-z]{3} [a-z]{3} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/i.test(text);
+  if (!asctime && !/^[a-z]+, .+ GMT$/i.test(text)) return undefined;
+  const milliseconds = Date.parse(asctime ? `${text} GMT` : text);
+  return milliseconds > now ? new Date(Math.min(milliseconds, now + maximumSeconds * 1000)) : undefined;
 }
 
 export function barkPayload(settings: BarkSettings, title: string, body: string): string {
@@ -62,8 +70,8 @@ export function barkPushUrl(endpoint: string): URL {
   return url;
 }
 
-/** Read at most 16 KiB of acknowledgement text, rejecting with the adapter's error when oversized. */
-export async function responseText(response: Response, oversized: DeliveryError): Promise<string> {
+/** Read at most 16 KiB of valid UTF-8 acknowledgement text. */
+export async function responseText(response: Response, invalid: (reason: string) => DeliveryError): Promise<string> {
   const reader = response.body?.getReader();
   if (!reader) return "";
   const chunks: Uint8Array[] = [];
@@ -75,11 +83,12 @@ export async function responseText(response: Response, oversized: DeliveryError)
       bytes += value.byteLength;
       if (bytes > 16_384) {
         void reader.cancel().catch(() => undefined);
-        throw oversized;
+        throw invalid("响应过大，无法确认送达");
       }
       chunks.push(value);
     }
-    return Buffer.concat(chunks, bytes).toString("utf8").trim();
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, bytes)).trim(); }
+    catch { throw invalid("响应不是有效的 UTF-8，无法确认送达"); }
   } finally {
     reader.releaseLock();
   }
@@ -114,7 +123,7 @@ export async function sendBark(
         retryAt: [429, 503].includes(response.status) ? retryAfter(response.headers.get("retry-after")) : undefined,
       });
     }
-    const text = await responseText(response, new BarkDeliveryError("Bark API 响应过大，无法确认送达"));
+    const text = await responseText(response, (reason) => new BarkDeliveryError(`Bark API ${reason}`));
     let result: unknown = null;
     if (text) {
       try {

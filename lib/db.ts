@@ -435,19 +435,20 @@ export function markDeliverySent(id: string, leaseUntil: string, now = new Date(
     refreshTaskError(taskId);
   });
 }
-export function markDeliveryFailed(id: string, leaseUntil: string, attempts: number, error: string, now = new Date(), retryAt?: Date, manualOnly = false): void {
-  transaction(() => {
+export function markDeliveryFailed(id: string, leaseUntil: string, attempts: number, error: string, now = new Date(), retryAt?: Date, manualOnly = false): boolean {
+  return transaction(() => {
     const message = redactSecrets(error, channelSecrets());
     const delay = Math.min(5 * 2 ** Math.min(Math.max(attempts - 1, 0), 10), 3600) * 1000;
     const next = new Date(Math.max(now.getTime() + delay, retryAt?.getTime() ?? 0)).toISOString();
     const timestamp = now.toISOString();
     const changed = statement(`UPDATE deliveries SET status = 'pending', attempts = ?, next_attempt_at = ?, last_error = ?, lease_until = NULL,
       activity_at = ${NEXT_DELIVERY_ACTIVITY}, manual_only = ? WHERE id = ? AND status = 'sending' AND lease_until = ?`).run(attempts, next, message, timestamp, timestamp, Number(manualOnly), id, leaseUntil);
-    if (!changed.changes) return;
+    if (!changed.changes) return false;
     statement("UPDATE delivery_attempts SET outcome = 'failed', finished_at = ?, error = ? WHERE delivery_id = ? AND lease_token = ? AND outcome = 'sending'")
       .run(now.toISOString(), message, id, leaseUntil);
     const { task_id: taskId } = statement("SELECT task_id FROM deliveries WHERE id = ?").get(id) as { task_id: string };
     refreshTaskError(taskId);
+    return true;
   });
 }
 function deliveryRows(where: string, parameters: Array<string | number>, limit: number, offset: number): Delivery[] {

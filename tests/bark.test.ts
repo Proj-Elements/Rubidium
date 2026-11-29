@@ -49,6 +49,15 @@ test("Retry-After accepts delta seconds and dates on throttled upstreams", async
   await assert.rejects(sendBark({ ...DEFAULT_SETTINGS, deviceKey: "k" }, "T", "B", async () => new Response("", { status: 429, headers: { "retry-after": "3600" } })), (error: unknown) => error instanceof BarkDeliveryError && Boolean(error.retryAt && error.retryAt.getTime() > Date.now() + 3_590_000));
 });
 
+test("Retry-After treats HTTP dates as GMT and does not parse signed delays as years", () => {
+  const now = Date.parse("2030-01-01T00:00:00Z");
+  for (const value of ["Tue Jan  1 01:00:00 2030", "Tuesday, 01-Jan-30 01:00:00 GMT"]) {
+    assert.equal(retryAfter(value, now)?.getTime(), now + 3_600_000, value);
+  }
+  for (const value of ["+3600", "-3600", "1.5"]) assert.equal(retryAfter(value, now), undefined, value);
+  assert.equal(retryAfter("9".repeat(320), now)?.getTime(), now + 7 * 86_400_000);
+});
+
 test("final serialized UTF-8 payload is bounded before sending", () => {
   assert.throws(() => barkPayload({ ...DEFAULT_SETTINGS, deviceKey: "k" }, "标题", "中".repeat(2000)), /4096/);
   assert.ok(Buffer.byteLength(barkPayload({ ...DEFAULT_SETTINGS, deviceKey: "k" }, "标题", "中".repeat(800))) < 4096);
