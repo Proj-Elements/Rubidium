@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { DeliveryError } from "../lib/bark";
+import { sendNotification } from "../lib/notification";
 import { DEFAULT_SETTINGS } from "../lib/types";
 
 const directory = mkdtempSync(join(tmpdir(), "rubidium-beta-notification-"));
@@ -110,3 +111,21 @@ for (const { type, failure } of [
     }
   });
 }
+
+test("a Bark application-level request timeout retries automatically and preserves both attempts", async (context) => {
+  context.mock.method(console, "error", () => {});
+  const original = pendingDelivery();
+  let requests = 0;
+  const deliver: typeof sendNotification = (settings, title, body) => sendNotification(settings, title, body, async () => {
+    requests += 1;
+    return Response.json({ code: requests === 1 ? 408 : 200 });
+  });
+  assert.equal(await scheduler.processOneDelivery(due, deliver), true);
+  const failed = db.listDeliveries({ page: 1, pageSize: 1 }).deliveries[0];
+  assert.equal(failed.manualOnly, false, "a provider request timeout cannot require manual repair");
+  assert.equal(failed.nextAttemptAt, new Date(due.getTime() + 5000).toISOString());
+  assert.equal(await scheduler.processOneDelivery(new Date(due.getTime() + 5000), deliver), true);
+  assert.equal(requests, 2);
+  assert.equal(db.getTask(original.taskId)?.sentCount, 1);
+  assert.deepEqual(db.deliveryAttempts(original.id).map((attempt) => attempt.outcome), ["sent", "failed"]);
+});

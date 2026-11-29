@@ -135,7 +135,7 @@ export async function sendBark(
     if (code !== 200 && code !== "200") {
       const status = Number(code);
       throw new BarkDeliveryError(`Bark API 拒绝推送${typeof object?.message === "string" ? `：${redactSecrets(object.message, [settings.deviceKey]).slice(0, 120)}` : ""}`, {
-        kind: status === 429 || status >= 500 ? "transient" : "permanent",
+        kind: status === 408 || status === 425 || status === 429 || status >= 500 ? "transient" : "permanent",
         status,
         scope: [400, 413, 422].includes(status) ? "payload" : "endpoint",
         retryAt: [429, 503].includes(status) ? retryAfter(response.headers.get("retry-after")) : undefined,

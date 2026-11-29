@@ -121,3 +121,12 @@ test("application-level 503 is transient and HTTP 413 is scoped to the payload",
   await assert.rejects(sendBark({ ...DEFAULT_SETTINGS, deviceKey: "key" }, "T", "B", async () => new Response("", { status: 413 })),
     (error: unknown) => error instanceof BarkDeliveryError && error.scope === "payload");
 });
+
+test("request timeout and too-early responses remain retryable when Bark reports them in JSON", async () => {
+  for (const status of [408, 425]) {
+    for (const response of [() => new Response(null, { status }), () => Response.json({ code: status }), () => Response.json({ code: String(status) })]) {
+      await assert.rejects(sendBark({ ...DEFAULT_SETTINGS, deviceKey: "key" }, "T", "B", async () => response()),
+        (error: unknown) => error instanceof BarkDeliveryError && error.kind === "transient" && error.status === status && error.scope === "endpoint");
+    }
+  }
+});
