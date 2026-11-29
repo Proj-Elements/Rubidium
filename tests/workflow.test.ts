@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { logError } from "../lib/logging";
+import { taskInputSchema } from "../lib/validation";
 
 const directory = mkdtempSync(join(tmpdir(), "barker-workflow-"));
 process.env.RUBIDIUM_DATA_DIR = directory;
@@ -24,6 +25,34 @@ const input = {
 };
 const created = new Date("2030-10-18T00:00:00Z");
 const due = new Date("2030-10-19T01:30:00Z");
+
+test("task and outbox writes enforce Bark's encoded payload limit without restricting Ntfy", () => {
+  const bark = db.saveChannel({ name: "Payload test", type: "bark", endpoint: "https://bark.example", credential: "k".repeat(300) });
+  const large = taskInputSchema.parse({ ...input, deviceId: bark.id, description: "文".repeat(970),
+    notification: { group: "组".repeat(100), sound: "铃".repeat(80), icon: `https://example.test/${"i".repeat(270)}` } });
+  assert.throws(() => db.createTask(large, created), { status: 400 });
+  const task = db.createTask({ ...large, description: "short" }, created);
+  assert.throws(() => db.updateTask(task.id, large, created, task.revision), { status: 400 });
+  assert.deepEqual(db.getTask(task.id), task);
+  db.queueTaskBatch(task.id, due);
+  const delivery = db.recentDeliveries()[0];
+  assert.throws(() => db.editDelivery(delivery.id, large.name, large.description, delivery.updatedAt, due), { status: 400 });
+  assert.deepEqual(db.recentDeliveries()[0], delivery);
+  db.editDelivery(delivery.id, large.name, "corrected", delivery.updatedAt, due);
+  const ntfy = db.saveChannel({ name: "Ntfy payload", type: "ntfy", endpoint: "https://ntfy.example", topic: "test" });
+  assert.equal(db.createTask({ ...large, deviceId: ntfy.id }, created).description, large.description);
+});
+
+test("idempotent creation still replays after the original channel is retired", () => {
+  const channel = db.saveChannel({ name: "Retired", type: "ntfy", endpoint: "https://ntfy.example", topic: "test" });
+  const original = { ...input, deviceId: channel.id };
+  const key = "retired_channel_request";
+  const task = db.createTask(original, created, key);
+  const edited = db.updateTask(task.id, { ...input, deviceId: "default" }, created, task.revision);
+  db.removeChannel(channel.id, channel.revision);
+  assert.deepEqual(db.createTask(original, created, key), edited);
+  assert.equal(db.listTasks().length, 1);
+});
 
 test("queued messages keep their original payload after a task is edited", async () => {
   const task = db.createTask(input, created);

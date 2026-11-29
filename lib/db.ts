@@ -3,7 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { Cron } from "croner";
 import { DEFAULT_SETTINGS, SCHEDULE_TIME_ZONE, type AppSettings, type Channel, type ChannelDeliverySettings, type ChannelInput, type ChannelType, type Delivery, type DeliveryAttempt, type DeliveryFilter, type ScheduledTask, type Task, type TaskInput } from "./types";
 import { calendarDays, localDateString, nextTaskDate, previewSchedule } from "./cron";
-import { channelFields, taskFields } from "./contracts";
+import { DEFAULT_REMINDER_BODY, channelFields, taskFields } from "./contracts";
+import { BarkDeliveryError, barkPayload } from "./bark";
 import { barkSettingsSchema, settingsSchema } from "./validation";
 import { DomainError, redactSecrets } from "./errors";
 import { replaceLogSecrets, setLogSecret } from "./logging";
@@ -161,7 +162,6 @@ function firstRunAt(input: TaskInput, now: Date, after?: string | null): Date {
 
 export function createTask(input: TaskInput, now = new Date(), idempotencyKey?: string): Task {
   return transaction(() => {
-    requireChannel(input.deviceId ?? "default");
     const normalized = { name: input.name.trim(), description: input.description?.trim() || "", startsAt: startsAtToMinute(input.startsAt).toISOString(),
       preset: input.preset, cron: input.cron.trim(), repeatCount: input.repeatCount ?? null, endDate: input.endDate ?? null,
       timeZone: input.timeZone ?? SCHEDULE_TIME_ZONE, maxLatenessMinutes: input.maxLatenessMinutes ?? null,
@@ -174,13 +174,15 @@ export function createTask(input: TaskInput, now = new Date(), idempotencyKey?: 
         return getTask(prior.task_id)!;
       }
     }
+    const notification = JSON.stringify(normalized.notification);
+    checkNotificationPayload(normalized.deviceId, notification, normalized.name, normalized.description);
     const id = randomUUID();
     const next = firstRunAt(normalized, now).toISOString();
     statement(`INSERT INTO tasks (id, name, description, starts_at, preset, cron, repeat_count, end_date, next_run_at,
       status, created_at, updated_at, time_zone, max_lateness_minutes, device_id, notification, skip_dates, include_dates) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, normalized.name, normalized.description, normalized.startsAt, normalized.preset, normalized.cron,
         normalized.repeatCount, normalized.endDate, next, now.toISOString(), now.toISOString(), normalized.timeZone, normalized.maxLatenessMinutes,
-        normalized.deviceId, JSON.stringify(normalized.notification), JSON.stringify(normalized.skipDates), JSON.stringify(normalized.includeDates));
+        normalized.deviceId, notification, JSON.stringify(normalized.skipDates), JSON.stringify(normalized.includeDates));
     if (idempotencyKey) statement("INSERT INTO idempotency_keys (key, fingerprint, task_id) VALUES (?, ?, ?)").run(idempotencyKey, fingerprint, id);
     auditEvent("task.create", id);
     return getTask(id)!;
@@ -291,11 +293,15 @@ export function previewTaskUpdate(id: string, input: TaskInput, now = new Date()
 }
 export function updateTask(id: string, input: TaskInput, now = new Date(), expected?: number): Task | null {
   return transaction(() => {
-    requireChannel(input.deviceId ?? "default");
     const current = taskRow(id);
     if (!current) return null;
     checkRevision(current.revision, expected);
     if (["completed", "archived"].includes(current.status)) throw new DomainError("已结束的任务不能修改，请复制为新任务", 409);
+    const deviceId = input.deviceId ?? "default";
+    const notification = JSON.stringify(input.notification ?? {});
+    const title = input.name.trim();
+    const body = input.description?.trim() || "";
+    checkNotificationPayload(deviceId, notification, title, body);
     drainForEdit(id, now);
     const refreshed = taskRow(id)!;
     if (refreshed.status === "completed") throw new DomainError("已完成的任务不能修改，请创建新任务", 409);
@@ -303,9 +309,9 @@ export function updateTask(id: string, input: TaskInput, now = new Date(), expec
     const next = finished ? null : firstRunAt(input, now, refreshed.last_run_at);
     statement(`UPDATE tasks SET name = ?, description = ?, starts_at = ?, preset = ?, cron = ?, repeat_count = ?, end_date = ?,
       next_run_at = ?, status = ?, updated_at = ?, revision = revision + 1, time_zone = ?, max_lateness_minutes = ?, device_id = ?, notification = ?, skip_dates = ?, include_dates = ? WHERE id = ?`)
-      .run(input.name.trim(), input.description?.trim() || "", startsAtToMinute(input.startsAt).toISOString(), input.preset, input.cron.trim(),
+      .run(title, body, startsAtToMinute(input.startsAt).toISOString(), input.preset, input.cron.trim(),
         input.repeatCount ?? null, input.endDate ?? null, next?.toISOString() ?? null, finished ? "completed" : refreshed.status, now.toISOString(),
-        input.timeZone ?? SCHEDULE_TIME_ZONE, input.maxLatenessMinutes ?? null, input.deviceId ?? "default", JSON.stringify(input.notification ?? {}), JSON.stringify(input.skipDates ?? []), JSON.stringify(input.includeDates ?? []), id);
+        input.timeZone ?? SCHEDULE_TIME_ZONE, input.maxLatenessMinutes ?? null, deviceId, notification, JSON.stringify(input.skipDates ?? []), JSON.stringify(input.includeDates ?? []), id);
     auditEvent("task.update", id);
     return getTask(id);
   });
@@ -531,20 +537,26 @@ export function listChannels(): Channel[] {
   return rows.map(({ device_key, ...row }) => ({ ...row, credentialConfigured: Boolean(device_key), isDefault: row.id === "default" }));
 }
 
-function requireChannel(id: string): void {
-  if (!statement("SELECT 1 FROM devices WHERE id = ?").get(id)) throw new DomainError("渠道不存在", 404);
-}
-
 export function deliverySettings(deviceId: string, notification = "{}"): ChannelDeliverySettings {
   const defaults = readSettings();
   const device = statement("SELECT endpoint, device_key deviceKey, type channelType, topic FROM devices WHERE id = ?")
     .get(deviceId) as Pick<ChannelDeliverySettings, "endpoint" | "deviceKey" | "channelType" | "topic"> | undefined;
-  if (!device) throw new DomainError("目标渠道已删除", 409);
+  if (!device) throw new DomainError("渠道不存在", 404);
   // Persisted notification options may customize presentation, never channel identity.
   let options: Task["notification"];
   try { options = taskFields.shape.notification.parse(JSON.parse(notification)); }
   catch { throw new DomainError("通知配置无效，等待修复后重试", 409); }
   return { ...defaults, ...device, ...options };
+}
+
+function checkNotificationPayload(deviceId: string, notification: string, title: string, body: string): void {
+  const settings = deliverySettings(deviceId, notification);
+  if (settings.channelType !== "bark") return;
+  try { barkPayload(settings, title, body || DEFAULT_REMINDER_BODY); }
+  catch (error) {
+    if (error instanceof BarkDeliveryError) throw new DomainError(error.message);
+    throw error;
+  }
 }
 
 function channelSecrets(): string[] {
@@ -565,6 +577,9 @@ export function saveChannel(input: ChannelInput & { id?: string; revision?: numb
     if (input.id && !existing) throw new DomainError("渠道不存在", 404);
     if (existing) checkRevision(existing.revision, input.revision);
     if (existing && existing.type === "bark" && value.type === "bark" && existing.endpoint !== value.endpoint && !value.credential) throw new DomainError("更换 Bark 地址需要填写新的 Device Key");
+    if (existing?.type === "ntfy" && value.type === "ntfy" && existing.device_key && existing.endpoint !== value.endpoint && !value.credential && !input.clearCredential) {
+      throw new DomainError("更换 Ntfy 地址需要重新填写或显式清除已保存的凭据");
+    }
     const credential = input.clearCredential ? "" : value.credential || (existing?.type === value.type ? existing.device_key : "");
     if (value.type === "bark") {
       if (!credential && id !== "default") throw new DomainError("请输入 Bark Device Key");
@@ -620,9 +635,10 @@ export function editDelivery(id: string, title: string, body: string, expected: 
   transaction(() => {
     const timestamp = now.toISOString();
     const changed = statement(`UPDATE deliveries SET title = ?, body = ?, manual_only = 0, next_attempt_at = ?, activity_at = ${NEXT_DELIVERY_ACTIVITY}
-      WHERE id = ? AND status = 'pending' AND activity_at = ? AND (expires_at IS NULL OR expires_at > ?)`)
-      .run(title, body, timestamp, timestamp, timestamp, id, expected, timestamp);
-    if (!changed.changes) throw new DomainError("消息状态已变化，请刷新后重试", 409);
+      WHERE id = ? AND status = 'pending' AND activity_at = ? AND (expires_at IS NULL OR expires_at > ?) RETURNING device_id, notification`)
+      .get(title, body, timestamp, timestamp, timestamp, id, expected, timestamp) as { device_id: string; notification: string } | undefined;
+    if (!changed) throw new DomainError("消息状态已变化，请刷新后重试", 409);
+    checkNotificationPayload(changed.device_id, changed.notification, title, body);
     auditEvent("delivery.edit", id);
   });
 }

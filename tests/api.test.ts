@@ -273,6 +273,11 @@ test("browser-only data transfer rejects explicit credentials before reading the
   assert.deepEqual(database.listAuditEvents(), before);
 });
 
+test("testing a missing channel returns a resource-not-found response", async () => {
+  const response = await channelTest.POST(request("/api/channels/missing-channel/test", "POST", {}), { params: Promise.resolve({ id: "missing-channel" }) });
+  assert.equal(response.status, 404);
+});
+
 test("channel API protects credentials, checks revisions, and tests without queue records", async (context) => {
   const payload = {
     name: "API Ntfy", type: "ntfy", endpoint: "https://ntfy.example/base", topic: "api_alerts", credential: "private-channel-token",

@@ -110,6 +110,18 @@ test("task-specific devices and options stay attached to queued messages", async
   assert.equal(JSON.stringify(db.listChannels()).includes("work-device-key"), false);
 });
 
+test("moving a private Ntfy channel requires an explicit credential decision", () => {
+  const channel = db.saveChannel({ name: "Private Ntfy", type: "ntfy", endpoint: "https://old.example", topic: "updates", credential: "original" });
+  const moved = { ...channel, endpoint: "https://new.example" };
+  assert.throws(() => db.saveChannel(moved), { status: 400 });
+  assert.equal(db.listChannels().find(({ id }) => id === channel.id)?.revision, channel.revision);
+  const updated = db.saveChannel({ ...moved, credential: "replacement" });
+  assert.equal(db.deliverySettings(channel.id).deviceKey, "replacement");
+  const anonymous = db.saveChannel({ ...updated, endpoint: channel.endpoint, clearCredential: true });
+  assert.equal(anonymous.credentialConfigured, false);
+  assert.equal(db.saveChannel({ ...anonymous, endpoint: moved.endpoint }).credentialConfigured, false);
+});
+
 test("Ntfy channels retain protected configuration and task bindings", async () => {
   const channel = db.saveChannel({ name: "Private Ntfy", type: "ntfy", endpoint: "https://ntfy.example", topic: "rubidium_test", credential: "ntfy-test-token" });
   assert.equal(channel.type, "ntfy");
