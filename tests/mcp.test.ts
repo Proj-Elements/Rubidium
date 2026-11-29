@@ -300,3 +300,72 @@ test("MCP accepts both declared date-override limits while bounding excess input
   assert.equal(rejected.result.isError, true);
   assert.equal(database.listTasks().length, count);
 });
+
+test("MCP rejects invalid UTF-8 before invoking mutation tools", async () => {
+  const writeToken = token("write");
+  const count = database.listTasks().length;
+  const encoder = new TextEncoder();
+  const [prefix, suffix] = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+    name: "create_task", arguments: { ...task, name: "INVALID_UTF8_MARKER" },
+  } }).split("INVALID_UTF8_MARKER");
+  for (const invalid of [[0xff], [0xc3], [0xc0, 0xaf]]) {
+    const response = await mcp.POST(new Request("http://localhost:3000/api/mcp", {
+      method: "POST", headers: {
+        authorization: `Bearer ${writeToken}`, "content-type": "application/json",
+        accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-03-26",
+      }, body: new Uint8Array([...encoder.encode(prefix), ...invalid, ...encoder.encode(suffix)]),
+    }));
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, -32700);
+    assert.equal(database.listTasks().length, count);
+  }
+  const valid = await callTool(writeToken, "create_task", { ...task, name: "合法 UTF-8 � 标题" });
+  assert.equal(valid.result.isError, undefined);
+  assert.equal((valid.result.structuredContent?.task as { name: string }).name, "合法 UTF-8 � 标题");
+});
+
+test("MCP cancels oversized input without waiting for stalled cancellation", async () => {
+  const { MAX_REQUEST_BYTES } = await import("../lib/http");
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(new Uint8Array(MAX_REQUEST_BYTES + 1)); },
+    cancel() { cancelled = true; return new Promise<void>(() => {}); },
+  });
+  const init: RequestInit & { duplex: "half" } = { method: "POST", duplex: "half", body, headers: {
+    authorization: `Bearer ${token("read")}`, "content-type": "application/json", accept: "application/json, text/event-stream",
+  } };
+  const request = new Request("http://localhost:3000/api/mcp", init);
+  const response = await Promise.race([
+    mcp.POST(request), new Promise<null>((resolve) => setImmediate(() => resolve(null))),
+  ]);
+  assert.ok(response, "overflow must not wait for the request stream to cancel");
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error.code, -32000);
+  assert.equal(cancelled, true);
+  assert.equal(request.body?.locked, false);
+});
+
+test("MCP preserves negotiation errors, parse errors, and notification responses", async () => {
+  const { MAX_REQUEST_BYTES } = await import("../lib/http");
+  const readToken = token("read");
+  const headers = { authorization: `Bearer ${readToken}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
+  for (const [extraHeaders, status] of [
+    [{ accept: "text/event-stream" }, 406],
+    [{ "content-type": "text/plain" }, 415],
+    [{ "content-length": String(MAX_REQUEST_BYTES + 1) }, 413],
+  ] as const) {
+    const request = new Request("http://localhost:3000/api/mcp", { method: "POST", headers: { ...headers, ...extraHeaders }, body: "{" });
+    const response = await mcp.POST(request);
+    assert.equal(response.status, status);
+    assert.equal((await response.json()).jsonrpc, "2.0");
+    assert.equal(request.bodyUsed, false);
+  }
+  const malformed = await mcp.POST(new Request("http://localhost:3000/api/mcp", { method: "POST", headers, body: "{" }));
+  assert.equal(malformed.status, 400);
+  assert.equal((await malformed.json()).error.code, -32700);
+  const notification = await mcp.POST(new Request("http://localhost:3000/api/mcp", {
+    method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+  }));
+  assert.equal(notification.status, 202);
+  assert.equal(await notification.text(), "");
+});

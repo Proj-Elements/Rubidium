@@ -4,7 +4,7 @@ import { z } from "zod";
 import packageMetadata from "../../../package.json";
 import { requestIsAuthorized } from "@/lib/auth";
 import { getTask } from "@/lib/db";
-import { apiRoute, jsonError, jsonErrorFrom, MAX_REQUEST_BYTES, requireSameOrigin } from "@/lib/http";
+import { apiRoute, HttpError, jsonError, jsonErrorFrom, MAX_REQUEST_BYTES, requestBody, requireSameOrigin } from "@/lib/http";
 import { taskFields } from "@/lib/contracts";
 import { DomainError } from "@/lib/errors";
 import { logError } from "@/lib/logging";
@@ -281,7 +281,22 @@ export const POST = apiRoute(async (request: Request): Promise<Response> => {
 
   try {
     await server.connect(transport);
-    return await transport.handleRequest(request);
+    // Keep SDK negotiation errors; accepted JSON uses our bounded, strict UTF-8 parser.
+    const contentType = (request.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
+    const accept = request.headers.get("accept") ?? "";
+    if (contentType !== "application/json" || !accept.includes("application/json") || !accept.includes("text/event-stream")) {
+      return await transport.handleRequest(request);
+    }
+    let parsedBody: unknown;
+    try {
+      parsedBody = await requestBody(request, MAX_REQUEST_BYTES);
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      return Response.json({ jsonrpc: "2.0", error: {
+        code: error.status === 413 ? -32000 : -32700, message: error.message,
+      }, id: null }, { status: error.status });
+    }
+    return await transport.handleRequest(request, { parsedBody });
   } finally {
     await server.close();
   }
