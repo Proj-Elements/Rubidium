@@ -230,6 +230,7 @@ export async function restoreData(source, destination) {
   }
   const listedFiles = new Set([...Object.keys(manifest.files), "manifest.json"]);
   if (readdirSync(source).some((name) => !listedFiles.has(name))) throw new Error("Backup contains unexpected files or files missing from its manifest");
+  assertV2DataDirectory(source);
   verifyDatabase(join(source, "rubidium.sqlite"));
   createPrivateDirectory(destination);
   try {

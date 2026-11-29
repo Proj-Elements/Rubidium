@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -334,5 +334,30 @@ test("v1 backup manifests and renamed schema5 databases are rejected without a t
     await assert.rejects(backupData(source, target), /v1 migration is not supported/);
     assert.equal(existsSync(target), false);
     assert.equal(digest(join(source, "rubidium.sqlite")), original);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("restore rejects a renamed v1 WAL database without adding sidecars to its backup", async () => {
+  const { root, source } = fixture();
+  const snapshot = join(root, "backup");
+  const target = join(root, "target");
+  try {
+    await backupData(source, snapshot);
+    const path = join(snapshot, "rubidium.sqlite");
+    const database = new DatabaseSync(path);
+    database.exec("PRAGMA journal_mode=WAL; PRAGMA user_version=5");
+    database.close();
+    const manifestPath = join(snapshot, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    manifest.files["rubidium.sqlite"] = digest(path);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    const files = readdirSync(snapshot).sort();
+    const original = files.map((name) => readFileSync(join(snapshot, name)));
+    // Expected: reject before opening the source with ordinary read-only WAL
+    // access. Alpha creates WAL/SHM files while rejecting this schema5 backup.
+    await assert.rejects(restoreData(snapshot, target), /Unsupported.*schema|v1 migration/);
+    assert.equal(existsSync(target), false);
+    assert.deepEqual(readdirSync(snapshot).sort(), files);
+    files.forEach((name, index) => assert.deepEqual(readFileSync(join(snapshot, name)), original[index]));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
