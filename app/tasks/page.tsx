@@ -51,7 +51,10 @@ function TasksPageInner() {
   );
   const [searchInput, setSearchInput] = useState(initialQ);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQ);
-  const [selectedKeys, setSelectedKeys] = useState<Selection>(new Set());
+  const [selectionState, setSelectionState] = useState<{ scope: string; keys: Selection }>({
+    scope: "",
+    keys: new Set(),
+  });
   const [displayTimeZone, setDisplayTimeZone] = useState(SCHEDULE_TIME_ZONE);
   const [busy, setBusy] = useState(false);
   const [confirmAction, setConfirmAction] = useState<
@@ -112,10 +115,14 @@ function TasksPageInner() {
 
   const tasks = useMemo(() => data?.tasks ?? [], [data?.tasks]);
 
-  // Clear stale selection when dataset changes
-  useEffect(() => {
-    setSelectedKeys(new Set());
-  }, [queryUrl]);
+  const selectedKeys = useMemo<Selection>(
+    () => (selectionState.scope === queryUrl ? selectionState.keys : new Set()),
+    [selectionState, queryUrl],
+  );
+  const setSelectedKeys = useCallback(
+    (keys: Selection) => setSelectionState({ scope: queryUrl, keys }),
+    [queryUrl],
+  );
 
   const selectedTasks = useMemo(() => {
     if (selectedKeys === "all") return tasks;
@@ -185,7 +192,7 @@ function TasksPageInner() {
         setConfirmAction(null);
       }
     },
-    [locale, notifyChange, refresh, t],
+    [locale, notifyChange, refresh, setSelectedKeys, t],
   );
 
   const handleBulkDelete = useCallback(
@@ -221,7 +228,7 @@ function TasksPageInner() {
         setConfirmAction(null);
       }
     },
-    [locale, notifyChange, refresh, t],
+    [locale, notifyChange, refresh, setSelectedKeys, t],
   );
 
   const handleSingleArchive = useCallback(

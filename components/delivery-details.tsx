@@ -54,14 +54,36 @@ export function DeliveryDetails({
   onClose: () => void;
   onChanged: () => void;
 }) {
+  return (
+    <DeliveryDetailsInner
+      key={delivery?.id ?? "closed"}
+      delivery={delivery}
+      displayTimeZone={displayTimeZone}
+      onChanged={onChanged}
+      onClose={onClose}
+    />
+  );
+}
+
+function DeliveryDetailsInner({
+  delivery,
+  displayTimeZone,
+  onClose,
+  onChanged,
+}: {
+  delivery: Delivery | null;
+  displayTimeZone: string;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
   const { locale, t, tx } = useTranslations();
   const [attempts, setAttempts] = useState<DeliveryAttempt[]>([]);
-  const [attemptsLoading, setAttemptsLoading] = useState(false);
+  const [attemptsLoading, setAttemptsLoading] = useState(Boolean(delivery));
   const [attemptsError, setAttemptsError] = useState("");
 
   const [editMode, setEditMode] = useState(false);
-  const [editTitle, setEditTitle] = useState("");
-  const [editBody, setEditBody] = useState("");
+  const [editTitle, setEditTitle] = useState(delivery?.taskName ?? "");
+  const [editBody, setEditBody] = useState(delivery?.description ?? "");
   const [busy, setBusy] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
@@ -84,15 +106,27 @@ export function DeliveryDetails({
   );
 
   useEffect(() => {
-    if (!delivery) {
-      setEditMode(false);
-      return;
-    }
-    setEditMode(false);
-    setEditTitle(delivery.taskName);
-    setEditBody(delivery.description);
-    void loadAttempts(delivery.id);
-  }, [delivery, loadAttempts]);
+    if (!delivery) return;
+    let cancelled = false;
+    api<{ attempts: DeliveryAttempt[] }>(
+      `/api/deliveries/${encodeURIComponent(delivery.id)}/attempts`,
+    )
+      .then((res) => {
+        if (!cancelled) {
+          setAttempts(res.attempts);
+          setAttemptsError("");
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setAttemptsError(errorMessage(err, locale));
+      })
+      .finally(() => {
+        if (!cancelled) setAttemptsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [delivery, locale]);
 
   const byteCount = useMemo(
     () => reminderContentBytes(editTitle, editBody),

@@ -58,7 +58,10 @@ function DeliveriesPageInner() {
   );
   const [searchInput, setSearchInput] = useState(initialQ);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQ);
-  const [selectedKeys, setSelectedKeys] = useState<Selection>(new Set());
+  const [selectionState, setSelectionState] = useState<{ scope: string; keys: Selection }>({
+    scope: "",
+    keys: new Set(),
+  });
   const [displayTimeZone, setDisplayTimeZone] = useState(SCHEDULE_TIME_ZONE);
   const [detailDelivery, setDetailDelivery] = useState<Delivery | null>(null);
   const [busy, setBusy] = useState(false);
@@ -114,9 +117,14 @@ function DeliveriesPageInner() {
 
   const deliveries = useMemo(() => data?.deliveries ?? [], [data?.deliveries]);
 
-  useEffect(() => {
-    setSelectedKeys(new Set());
-  }, [queryUrl]);
+  const selectedKeys = useMemo<Selection>(
+    () => (selectionState.scope === queryUrl ? selectionState.keys : new Set()),
+    [selectionState, queryUrl],
+  );
+  const setSelectedKeys = useCallback(
+    (keys: Selection) => setSelectionState({ scope: queryUrl, keys }),
+    [queryUrl],
+  );
 
   // Only pending deliveries are actionable for bulk retry/cancel
   const actionableSelected = useMemo(() => {
@@ -144,7 +152,7 @@ function DeliveriesPageInner() {
       }
       setSelectedKeys(next);
     },
-    [deliveries],
+    [deliveries, setSelectedKeys],
   );
 
   const handleRowRetry = useCallback(
@@ -200,7 +208,7 @@ function DeliveriesPageInner() {
         setBusy(false);
       }
     },
-    [actionableSelected, locale, notifyChange, refresh, t],
+    [actionableSelected, locale, notifyChange, refresh, setSelectedKeys, t],
   );
 
   const renderRowMenu = useCallback(

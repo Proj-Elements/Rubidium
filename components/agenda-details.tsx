@@ -20,6 +20,8 @@ interface UpcomingResponse {
   next: { taskId: string; occurrenceAt: string } | null;
 }
 
+type CursorEntry = { after: string; task: string } | null;
+
 export function AgendaDetails({
   isOpen,
   selectedDate,
@@ -34,20 +36,22 @@ export function AgendaDetails({
   onSelectTask: (taskId: string) => void;
 }) {
   const { locale, t } = useTranslations();
-  const [cursorHistory, setCursorHistory] = useState<Array<{ after: string; task: string } | null>>([
-    null,
-  ]);
-  const [data, setData] = useState<UpcomingResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const scopeKey = `${isOpen}:${selectedDate ?? "all"}`;
+  const [cursorState, setCursorState] = useState<{ scope: string; history: CursorEntry[] }>({
+    scope: scopeKey,
+    history: [null],
+  });
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setCursorHistory([null]);
-  }, [isOpen, selectedDate]);
-
+  const cursorHistory = cursorState.scope === scopeKey ? cursorState.history : [null];
   const currentCursor = cursorHistory[cursorHistory.length - 1] ?? null;
   const pageNumber = cursorHistory.length;
+
+  const requestKey = `${scopeKey}:${currentCursor ? `${currentCursor.after}:${currentCursor.task}` : "first"}`;
+  const [fetchState, setFetchState] = useState<{
+    key: string;
+    data: UpcomingResponse | null;
+    error: string;
+  }>({ key: "", data: null, error: "" });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -59,18 +63,23 @@ export function AgendaDetails({
       params.set("task", currentCursor.task);
     }
     const qs = params.toString();
-    setLoading(true);
-    setError("");
     api<UpcomingResponse>(`/api/upcoming${qs ? `?${qs}` : ""}`, { signal: controller.signal })
-      .then((res) => setData(res))
-      .catch((err) => {
-        if (!controller.signal.aborted) setError(errorMessage(err, locale));
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setFetchState({ key: requestKey, data: res, error: "" });
+        }
       })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setFetchState({ key: requestKey, data: null, error: errorMessage(err, locale) });
+        }
       });
     return () => controller.abort();
-  }, [isOpen, selectedDate, currentCursor, locale]);
+  }, [isOpen, selectedDate, currentCursor, locale, requestKey]);
+
+  const loading = isOpen && fetchState.key !== requestKey;
+  const data = fetchState.key === requestKey ? fetchState.data : null;
+  const error = fetchState.key === requestKey ? fetchState.error : "";
 
   return (
     <Drawer.Backdrop
@@ -174,7 +183,12 @@ export function AgendaDetails({
                 isDisabled={cursorHistory.length <= 1 || loading}
                 size="sm"
                 variant="outline"
-                onPress={() => setCursorHistory((prev) => prev.slice(0, -1))}
+                onPress={() =>
+                  setCursorState({
+                    scope: scopeKey,
+                    history: cursorHistory.slice(0, -1),
+                  })
+                }
               >
                 <Glyph name="chevronLeft" size={14} />
                 {t("records.previous")}
@@ -185,10 +199,13 @@ export function AgendaDetails({
                 variant="outline"
                 onPress={() => {
                   if (!data?.next) return;
-                  setCursorHistory((prev) => [
-                    ...prev,
-                    { after: data.next!.occurrenceAt, task: data.next!.taskId },
-                  ]);
+                  setCursorState({
+                    scope: scopeKey,
+                    history: [
+                      ...cursorHistory,
+                      { after: data.next.occurrenceAt, task: data.next.taskId },
+                    ],
+                  });
                 }}
               >
                 {t("records.next")}

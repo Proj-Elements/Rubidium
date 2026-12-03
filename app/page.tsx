@@ -65,7 +65,7 @@ export default function OverviewPage() {
       .filter((task) => task.status === "active" && task.nextRunAt)
       .sort((a, b) => Date.parse(a.nextRunAt!) - Date.parse(b.nextRunAt!));
     return withNext[0] ?? null;
-  }, [data?.tasks]);
+  }, [data]);
 
   const todayDate = useMemo(
     () => localDateValue(new Date(nowMs), displayTimeZone),

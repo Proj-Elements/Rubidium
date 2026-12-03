@@ -40,8 +40,21 @@ function WorkspaceInner({ children }: { children: ReactNode }) {
   }, [locale]);
 
   useEffect(() => {
-    void loadSession();
-  }, [loadSession]);
+    let cancelled = false;
+    api<SessionState>("/api/session")
+      .then((next) => {
+        if (!cancelled) {
+          setSession(next);
+          setSessionError("");
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setSessionError(errorMessage(err, locale));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [locale]);
 
   useEffect(() => {
     const onUnauthorized = () => {

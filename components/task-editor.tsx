@@ -145,14 +145,45 @@ export function TaskEditor({
   onSaved: () => void;
   onOpenChannelSettings: () => void;
 }) {
+  const editorKey = editorState
+    ? editorState.mode === "create"
+      ? "create"
+      : `${editorState.mode}:${editorState.task.id}:${editorState.task.revision}`
+    : "closed";
+
+  return (
+    <TaskEditorInner
+      key={editorKey}
+      editorState={editorState}
+      onClose={onClose}
+      onOpenChannelSettings={onOpenChannelSettings}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function TaskEditorInner({
+  editorState,
+  onClose,
+  onSaved,
+  onOpenChannelSettings,
+}: {
+  editorState: TaskEditorState | null;
+  onClose: () => void;
+  onSaved: () => void;
+  onOpenChannelSettings: () => void;
+}) {
   const { locale, t, tx } = useTranslations();
   const isOpen = editorState !== null;
   const editingTask = editorState?.mode === "edit" ? editorState.task : null;
 
-  const [draft, setDraft] = useState<TaskFormDraft>(() =>
+  const [initialDraft] = useState<TaskFormDraft>(() =>
     buildInitialDraft(editorState, t("reminder.duplicateSuffix")),
   );
-  const [baselineJson, setBaselineJson] = useState("");
+  const [draft, setDraft] = useState<TaskFormDraft>(initialDraft);
+  const [baselineJson, setBaselineJson] = useState(() =>
+    editorState ? JSON.stringify(initialDraft) : "",
+  );
   const [channels, setChannels] = useState<Channel[]>([]);
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [submitError, setSubmitError] = useState("");
@@ -162,19 +193,8 @@ export function TaskEditor({
   const [previewDates, setPreviewDates] = useState<string[]>([]);
   const [previewError, setPreviewError] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
-  const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
-
-  // Reset form when editor opens/changes target
-  useEffect(() => {
-    if (!editorState) return;
-    const initial = buildInitialDraft(editorState, t("reminder.duplicateSuffix"));
-    setDraft(initial);
-    setBaselineJson(JSON.stringify(initial));
-    setSubmitError("");
-    setPreviewError("");
-    setConfirmDiscard(false);
-    idempotencyKeyRef.current = createIdempotencyKey();
-  }, [editorState, t]);
+  const [idempotencyKey] = useState<string>(() => createIdempotencyKey());
+  const idempotencyKeyRef = useRef<string>(idempotencyKey);
 
   // Fetch channels & global settings while open
   useEffect(() => {
@@ -253,14 +273,13 @@ export function TaskEditor({
     };
   }, [draft, editingTask?.startsAt, resolvedCron, t]);
 
+  const previewInputValid = Boolean(
+    compiledPayload && compiledPayload.cron && compiledPayload.cron.length >= 9,
+  );
+
   // Debounced schedule preview
   useEffect(() => {
-    if (!isOpen) return;
-    if (!compiledPayload || !compiledPayload.cron || compiledPayload.cron.length < 9) {
-      setPreviewDates([]);
-      setPreviewError(t("reminder.noValidStart"));
-      return;
-    }
+    if (!isOpen || !previewInputValid || !compiledPayload) return;
 
     const controller = new AbortController();
     const timer = setTimeout(async () => {
@@ -289,7 +308,10 @@ export function TaskEditor({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [compiledPayload, editingTask, isOpen, locale, t]);
+  }, [compiledPayload, editingTask, isOpen, locale, previewInputValid]);
+
+  const effectivePreviewError = !previewInputValid ? t("reminder.noValidStart") : previewError;
+  const effectivePreviewDates = previewInputValid ? previewDates : [];
 
   const selectedChannel = useMemo(() => {
     if (draft.deviceId === "default") return channels.find((c) => c.isDefault) ?? channels[0] ?? null;
@@ -800,20 +822,22 @@ export function TaskEditor({
                         <p className="text-muted py-4 text-center text-xs">
                           {t("reminder.calculating")}
                         </p>
-                      ) : previewError ? (
+                      ) : effectivePreviewError ? (
                         <Alert status="warning">
                           <Alert.Indicator />
                           <Alert.Content>
-                            <Alert.Description className="text-xs">{previewError}</Alert.Description>
+                            <Alert.Description className="text-xs">
+                              {effectivePreviewError}
+                            </Alert.Description>
                           </Alert.Content>
                         </Alert>
-                      ) : previewDates.length === 0 ? (
+                      ) : effectivePreviewDates.length === 0 ? (
                         <p className="text-muted py-4 text-center text-xs">
                           {t("reminder.noOccurrences")}
                         </p>
                       ) : (
                         <ol className="flex flex-col gap-2">
-                          {previewDates.slice(0, 8).map((iso, index) => (
+                          {effectivePreviewDates.slice(0, 8).map((iso, index) => (
                             <li
                               key={`${iso}-${index}`}
                               className="bg-surface flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs"
