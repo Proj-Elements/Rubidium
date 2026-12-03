@@ -108,21 +108,18 @@ export function Gate({
   }
 
   return (
-    <div className="bg-background relative flex min-h-dvh flex-col justify-between p-4 sm:p-8">
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3">
-        <Brand />
-        <div className="flex items-center gap-1">
-          <LanguageSwitcher />
-          <ThemeToggle />
-        </div>
-      </header>
+    <main className="bg-background grid min-h-dvh place-items-center px-4 py-8">
+      <div className="flex w-full max-w-[26rem] flex-col gap-4">
+        <header className="flex items-center justify-between gap-3 px-1">
+          <Brand />
+          <div className="flex items-center gap-1">
+            <LanguageSwitcher />
+            <ThemeToggle />
+          </div>
+        </header>
 
-      <main className="mx-auto my-auto flex w-full max-w-md flex-col py-6">
-        <Card className="w-full rounded-2xl p-6 sm:p-8">
+        <Card className="w-full p-6 sm:p-7">
           <Card.Header className="flex flex-col items-start gap-1.5 p-0">
-            <span className="text-accent text-xs font-semibold tracking-wide">
-              {tx("gate.eyebrow")}
-            </span>
             <h1 className="text-foreground text-xl font-bold tracking-tight">
               {isSetup ? t("gate.createPassword") : t("gate.signIn")}
             </h1>
@@ -131,7 +128,7 @@ export function Gate({
             </Card.Description>
           </Card.Header>
 
-          <Card.Content className="mt-6 flex flex-col gap-4 p-0">
+          <Card.Content className="mt-5 flex flex-col gap-4 p-0">
             {isSetup && !session.setupEnabled ? (
               <Alert status="warning">
                 <Alert.Indicator />
@@ -222,7 +219,7 @@ export function Gate({
                 )}
 
                 <Button
-                  className="mt-2"
+                  className="mt-1"
                   fullWidth
                   isDisabled={isSetup && (Boolean(passwordIssue) || mismatch)}
                   isPending={submitting}
@@ -236,12 +233,12 @@ export function Gate({
             )}
           </Card.Content>
         </Card>
-      </main>
 
-      <footer className="text-muted mx-auto flex w-full max-w-5xl items-center justify-center gap-2 text-xs">
-        <Glyph name="shield" size={14} className="text-muted" />
-        <span>{t("app.description")}</span>
-      </footer>
-    </div>
+        <footer className="text-muted flex items-center justify-center gap-1.5 pt-1 text-xs">
+          <Glyph name="shield" size={13} />
+          <span>{t("app.description")}</span>
+        </footer>
+      </div>
+    </main>
   );
 }

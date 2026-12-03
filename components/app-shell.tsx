@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  AlertDialog,
-  Breadcrumbs,
-  Button,
-  Kbd,
-  Spinner,
-  Tooltip,
-} from "@heroui/react";
+import { AlertDialog, Button, Kbd, Spinner, Tooltip } from "@heroui/react";
 import { AppLayout, Navbar, Sidebar, useSidebar } from "@heroui-pro/react";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -23,14 +16,13 @@ interface NavItem {
   href: string;
   icon: IconName;
   labelKey: "nav.overview" | "nav.reminders" | "nav.deliveries" | "nav.settings";
-  pageKey: "page.overview" | "page.reminders" | "page.deliveries" | "page.settings";
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: "overview", href: "/", icon: "squares", labelKey: "nav.overview", pageKey: "page.overview" },
-  { id: "reminders", href: "/tasks", icon: "bell", labelKey: "nav.reminders", pageKey: "page.reminders" },
-  { id: "deliveries", href: "/deliveries", icon: "inbox", labelKey: "nav.deliveries", pageKey: "page.deliveries" },
-  { id: "settings", href: "/settings", icon: "gear", labelKey: "nav.settings", pageKey: "page.settings" },
+  { id: "overview", href: "/", icon: "squares", labelKey: "nav.overview" },
+  { id: "reminders", href: "/tasks", icon: "bell", labelKey: "nav.reminders" },
+  { id: "deliveries", href: "/deliveries", icon: "inbox", labelKey: "nav.deliveries" },
+  { id: "settings", href: "/settings", icon: "gear", labelKey: "nav.settings" },
 ];
 
 function SidebarNavigationContent({
@@ -47,7 +39,9 @@ function SidebarNavigationContent({
 
   return (
     <>
-      <Sidebar.Header className={collapsed ? "items-center justify-center px-0 py-3" : "px-3 py-3"}>
+      <Sidebar.Header
+        className={collapsed ? "items-center justify-center px-0 pt-5 pb-4" : "px-4 pt-5 pb-4"}
+      >
         <Brand compact={collapsed} />
       </Sidebar.Header>
 
@@ -78,16 +72,10 @@ function SidebarNavigationContent({
         </Sidebar.Group>
       </Sidebar.Content>
 
-      <Sidebar.Footer className={collapsed ? "items-center gap-2 px-1 pb-4" : "gap-3 px-3 pb-4"}>
-        <div
-          className={
-            collapsed
-              ? "flex flex-col items-center gap-1"
-              : "flex flex-wrap items-center justify-between gap-1"
-          }
-        >
-          <LanguageSwitcher compact={collapsed} />
-          <ThemeToggle compact={collapsed} />
+      <Sidebar.Footer className={collapsed ? "items-center gap-1.5 px-1.5 pb-4" : "gap-1 px-3 pb-4"}>
+        <div className={collapsed ? "flex flex-col items-center gap-1" : "flex flex-col gap-0.5"}>
+          <LanguageSwitcher compact={collapsed} fullWidth />
+          <ThemeToggle compact={collapsed} fullWidth />
         </div>
 
         <Sidebar.Menu aria-label={tx("shell.systemSection")}>
@@ -123,15 +111,12 @@ export function AppShell({
   onSignOut: () => Promise<void>;
   isSyncing: boolean;
 }) {
-  const pathname = usePathname();
   const router = useRouter();
   const { t, tx } = useTranslations();
   const { guardNavigation } = useNavigationGuard();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-
-  const currentNav = NAV_ITEMS.find((item) => item.href === pathname) ?? NAV_ITEMS[0];
 
   return (
     <>
@@ -148,32 +133,23 @@ export function AppShell({
         onSidebarOpenChange={setSidebarOpen}
         navbar={
           <Navbar className="rb-navbar" maxWidth="full">
-            <Navbar.Header className="mx-auto w-full max-w-[82rem] px-2 sm:px-4">
+            <Navbar.Header className="rb-navbar-header px-0">
               <AppLayout.MenuToggle aria-label={t("nav.open")} />
               <Sidebar.Trigger aria-label={sidebarOpen ? t("nav.collapse") : t("nav.expand")} />
-
-              <Breadcrumbs className="min-w-0">
-                <Breadcrumbs.Item className="min-w-0 no-underline">
-                  <span className="text-muted hidden text-xs sm:inline">{t("nav.workspace")}</span>
-                </Breadcrumbs.Item>
-                <Breadcrumbs.Item className="min-w-0 font-semibold no-underline">
-                  <span className="truncate">{t(currentNav.pageKey)}</span>
-                </Breadcrumbs.Item>
-              </Breadcrumbs>
 
               <Navbar.Spacer />
 
               <Navbar.Content className="gap-2">
                 <Button
                   aria-label={tx("shell.quickActions")}
-                  className="hidden h-9 gap-2 px-2.5 text-xs font-normal sm:inline-flex"
+                  className="bg-surface/80 text-muted hover:text-foreground border-border/80 hidden h-9 gap-2 border px-3 text-xs font-normal sm:inline-flex"
                   size="sm"
-                  variant="outline"
+                  variant="ghost"
                   onPress={onOpenCommandPalette}
                 >
-                  <Glyph name="search" size={14} className="text-muted" />
-                  <span className="text-muted">{tx("shell.quickActions")}</span>
-                  <Kbd className="text-[11px]">
+                  <Glyph name="search" size={14} />
+                  <span>{tx("shell.quickActions")}</span>
+                  <Kbd className="ms-1 text-[11px]">
                     <Kbd.Abbr keyValue="command" />
                     <Kbd.Content>K</Kbd.Content>
                   </Kbd>

@@ -83,26 +83,43 @@ export function useTheme() {
   return context;
 }
 
-export function ThemeToggle({ compact = false }: { compact?: boolean }) {
+export function ThemeToggle({
+  compact = false,
+  fullWidth = false,
+}: {
+  compact?: boolean;
+  fullWidth?: boolean;
+}) {
   const { theme, setTheme } = useTheme();
   const { t, tx } = useTranslations();
 
   const iconName = theme === "light" ? "sun" : theme === "dark" ? "moon" : "display";
-  const label = theme === "light" ? t("theme.light") : theme === "dark" ? t("theme.dark") : t("theme.system");
+  const label =
+    theme === "light" ? t("theme.light") : theme === "dark" ? t("theme.dark") : t("theme.system");
 
   return (
     <Dropdown>
       <Button
         aria-label={`${tx("shell.themeLabel")}: ${label}`}
+        fullWidth={!compact && fullWidth}
         isIconOnly={compact}
         size="sm"
         variant="ghost"
-        className={compact ? "size-9" : "justify-start gap-2"}
+        className={
+          compact
+            ? "text-muted hover:text-foreground size-9 rounded-xl"
+            : fullWidth
+              ? "text-muted hover:text-foreground h-9 justify-between gap-2 rounded-xl px-2.5 font-normal"
+              : "text-muted hover:text-foreground h-9 justify-start gap-2 rounded-xl px-2.5 font-normal"
+        }
       >
-        <Glyph name={iconName} size={16} />
-        {!compact && <span className="text-xs font-medium">{label}</span>}
+        <span className="flex min-w-0 items-center gap-2.5">
+          <Glyph name={iconName} size={16} />
+          {!compact && <span className="truncate text-sm">{label}</span>}
+        </span>
+        {!compact && fullWidth && <Glyph name="chevronDown" size={13} className="text-muted/70 shrink-0" />}
       </Button>
-      <Dropdown.Popover className="min-w-[160px]" placement="top start">
+      <Dropdown.Popover className="min-w-[168px]" placement={fullWidth ? "top start" : "bottom end"}>
         <Dropdown.Menu
           aria-label={tx("shell.themeLabel")}
           selectedKeys={new Set([theme])}

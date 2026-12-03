@@ -11,30 +11,85 @@
 
 :root {
   color-scheme: light;
-  --background: light-dark(oklch(0.972 0.002 260), oklch(0.125 0.006 270));
+  --background: light-dark(oklch(0.9702 0 0), oklch(0.145 0.005 285.82));
   --foreground: light-dark(var(--eclipse), var(--snow));
-  --surface: light-dark(var(--white), oklch(0.195 0.007 270));
-  --surface-secondary: light-dark(oklch(0.952 0.003 260), oklch(0.24 0.007 270));
-  --surface-tertiary: light-dark(oklch(0.934 0.003 260), oklch(0.275 0.006 270));
-  --overlay: var(--surface);
-  --accent: light-dark(oklch(0.545 0.195 254), oklch(0.735 0.135 254));
+  --surface: light-dark(var(--white), oklch(0.208 0.006 285.89));
+  --surface-foreground: var(--foreground);
+  --surface-secondary: light-dark(oklch(0.9524 0.0013 286.37), oklch(0.255 0.004 286.14));
+  --surface-secondary-foreground: var(--foreground);
+  --surface-tertiary: light-dark(oklch(0.9373 0.0013 286.37), oklch(0.285 0.004 260));
+  --surface-tertiary-foreground: var(--foreground);
+  --overlay: light-dark(var(--white), oklch(0.22 0.006 285.89));
+  --overlay-foreground: var(--foreground);
+
+  --accent: light-dark(oklch(0.55 0.195 253.83), oklch(0.75 0.13 253.83));
   --accent-foreground: light-dark(var(--snow), var(--eclipse));
-  --accent-hover: light-dark(color-mix(in oklab, var(--accent) 92%, black), color-mix(in oklab, var(--accent) 92%, white));
-  --warning: light-dark(oklch(0.77 0.16 74), oklch(0.82 0.14 76));
-  --danger: light-dark(oklch(0.64 0.22 25), oklch(0.61 0.2 25));
+  --accent-hover: light-dark(
+    color-mix(in oklab, var(--accent) 92%, black),
+    color-mix(in oklab, var(--accent) 92%, white)
+  );
+  --warning: light-dark(oklch(0.7819 0.1585 72.33), oklch(0.8203 0.1388 76.34));
+  --warning-foreground: var(--eclipse);
+  --danger: light-dark(oklch(0.6532 0.2328 25.74), oklch(0.62 0.195 24.63));
+  --danger-foreground: var(--snow);
   --success: light-dark(oklch(0.66 0.175 152), oklch(0.74 0.16 152));
-  --muted: light-dark(oklch(0.49 0.015 270), oklch(0.71 0.015 270));
-  --default: light-dark(oklch(0.942 0.003 270), oklch(0.265 0.007 270));
+  --success-foreground: var(--eclipse);
+  --muted: light-dark(oklch(0.5 0.0138 285.94), oklch(0.705 0.015 286.067));
+  --default: light-dark(oklch(0.94 0.001 286.375), oklch(0.274 0.006 286.033));
   --default-foreground: var(--foreground);
-  --border: light-dark(oklch(0.905 0.005 270), oklch(0.27 0.007 270));
-  --separator: light-dark(oklch(0.922 0.004 270), oklch(0.245 0.006 270));
+  --border: light-dark(oklch(0.9 0.004 286.32), oklch(0.28 0.006 286.033));
+  --separator: light-dark(oklch(0.92 0.004 286.32), oklch(0.25 0.006 286.033));
   --field-background: var(--surface);
   --field-foreground: var(--foreground);
   --field-placeholder: var(--muted);
-  --segment: light-dark(var(--white), oklch(0.32 0.01 270));
+  --segment: light-dark(var(--white), oklch(0.36 0.009 285.93));
   --segment-foreground: var(--foreground);
-  --link: light-dark(oklch(0.51 0.18 254), var(--accent));
-  --backdrop: light-dark(rgb(0 0 0 / 0.45), rgb(0 0 0 / 0.65));
+  --link: light-dark(oklch(0.52 0.18 253.83), var(--accent));
+  --backdrop: light-dark(rgb(0 0 0 / 0.45), rgb(0 0 0 / 0.62));
+
+  --accent-soft: light-dark(
+    color-mix(in oklab, var(--accent) 13%, transparent),
+    color-mix(in oklab, var(--accent) 16%, transparent)
+  );
+  --accent-soft-foreground: light-dark(
+    color-mix(in oklab, var(--accent) 76%, var(--foreground) 24%),
+    color-mix(in oklab, var(--accent) 82%, var(--foreground) 22%)
+  );
+  --accent-soft-hover: light-dark(
+    color-mix(in oklab, var(--accent) 19%, transparent),
+    color-mix(in oklab, var(--accent) 22%, transparent)
+  );
+  --danger-soft: light-dark(
+    color-mix(in oklab, var(--danger) 13%, transparent),
+    color-mix(in oklab, var(--danger) 18%, transparent)
+  );
+  --danger-soft-foreground: light-dark(
+    color-mix(in oklab, var(--danger) 74%, var(--foreground) 28%),
+    color-mix(in oklab, var(--danger) 82%, var(--foreground) 24%)
+  );
+  --danger-soft-hover: light-dark(
+    color-mix(in oklab, var(--danger) 19%, transparent),
+    color-mix(in oklab, var(--danger) 24%, transparent)
+  );
+  --warning-soft: light-dark(
+    color-mix(in oklab, var(--warning) 14%, transparent),
+    color-mix(in oklab, var(--warning) 15%, transparent)
+  );
+  --warning-soft-foreground: light-dark(
+    color-mix(in oklab, var(--warning) 80%, var(--foreground) 65%),
+    color-mix(in oklab, var(--warning) 84%, var(--foreground) 24%)
+  );
+  --success-soft: light-dark(
+    color-mix(in oklab, var(--success) 14%, transparent),
+    color-mix(in oklab, var(--success) 15%, transparent)
+  );
+  --success-soft-foreground: light-dark(
+    color-mix(in oklab, var(--success) 78%, var(--foreground) 55%),
+    color-mix(in oklab, var(--success) 84%, var(--foreground) 24%)
+  );
+
+  --selected-row-fill: light-dark(oklch(0.93 0.045 253.83), oklch(0.3 0.065 253.83));
+  --selected-row-border: light-dark(oklch(0.62 0.15 253.83), oklch(0.61 0.12 253.83));
 
   --chart-1: oklch(from var(--accent) calc(l - 0.22) c h);
   --chart-2: oklch(from var(--accent) calc(l - 0.1) c h);
@@ -45,7 +100,7 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --surface-shadow: 0 0 0 1px rgb(255 255 255 / 0.06) inset;
+  --surface-shadow: 0 0 0 1px rgb(255 255 255 / 0.055) inset;
   --overlay-shadow: 0 0 1px 0 rgb(255 255 255 / 0.22) inset, 0 18px 38px rgb(0 0 0 / 0.45);
   --field-shadow: 0 0 0 1px rgb(255 255 255 / 0.08) inset;
 }
@@ -53,7 +108,7 @@
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
     color-scheme: dark;
-    --surface-shadow: 0 0 0 1px rgb(255 255 255 / 0.06) inset;
+    --surface-shadow: 0 0 0 1px rgb(255 255 255 / 0.055) inset;
     --overlay-shadow: 0 0 1px 0 rgb(255 255 255 / 0.22) inset, 0 18px 38px rgb(0 0 0 / 0.45);
     --field-shadow: 0 0 0 1px rgb(255 255 255 / 0.08) inset;
   }
@@ -107,26 +162,28 @@
     top: 0.75rem;
   }
 
-  /* AppLayout & Sidebar — match page background with subtle edge border, static hover, elevated active pill */
+  /* AppLayout & Sidebar — match page background with subtle edge divider, crisp active state */
   .rb-app-layout {
-    --workspace-sidebar-width: 248px;
+    --workspace-sidebar-width: 236px;
     min-height: 100dvh;
     background: var(--background);
   }
 
   .rb-app-layout[data-state="collapsed"] {
-    --workspace-sidebar-width: 72px;
+    --workspace-sidebar-width: 68px;
   }
 
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     .rb-app-layout {
       --workspace-sidebar-width: 0px;
     }
   }
 
   .rb-sidebar {
+    --sidebar-width: 236px;
+    --sidebar-width-collapsed: 68px;
     background: var(--background);
-    border-inline-end: 1px solid var(--border);
+    box-shadow: inset -1px 0 0 var(--border);
   }
 
   .rb-sidebar .sidebar__menu-item {
@@ -160,20 +217,78 @@
     padding-inline: 1rem;
   }
 
-  /* Sticky translucent top navbar */
+  /* Sticky borderless translucent top navbar aligned identically with main container */
   .rb-navbar {
-    background: color-mix(in oklab, var(--background) 88%, transparent);
+    background: color-mix(in oklab, var(--background) 86%, transparent);
     backdrop-filter: blur(14px);
-    border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+    border-bottom: none;
   }
 
-  /* Centered constrained reading/dashboard container with generous top breathing room */
+  .rb-navbar-header {
+    width: 100%;
+    max-width: 82rem;
+    margin-inline: auto;
+    height: 4rem;
+    padding-inline: clamp(1rem, 3vw, 2.5rem);
+  }
+
+  /* Centered constrained reading/dashboard container with balanced vertical rhythm */
   .rb-main-container {
     width: 100%;
     max-width: 82rem;
     margin-inline: auto;
     padding-inline: clamp(1rem, 3vw, 2.5rem);
-    padding-block: 2rem 4.5rem;
+    padding-block: 1.5rem 4.5rem;
+  }
+
+  /* Settings clean underline tabs without full-width stretch */
+  .rb-settings-tabs > .tabs__list-container {
+    width: 100%;
+  }
+
+  .rb-settings-tabs > .tabs__list-container .tabs__list {
+    width: fit-content;
+    min-width: 0;
+    gap: 0.25rem;
+  }
+
+  .rb-settings-tabs > .tabs__list-container .tabs__tab {
+    width: auto;
+    padding-inline: 0.875rem;
+    height: 2.5rem;
+    white-space: nowrap;
+  }
+
+  /* Uniform KPI strip cell surface with crisp 1px separators */
+  .rb-kpi-strip .kpi {
+    background-color: transparent;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  /* Match HeroUI default 36px (h-9) input/button height for inline Segments */
+  .rb-segment-h9 {
+    height: 2.25rem;
+    padding: 0.25rem;
+  }
+
+  .rb-segment-h9 .segment__item {
+    height: 1.75rem;
+  }
+
+  /* Selected row clarity inside DataGrid and ListView */
+  .list-view--primary:has(.list-view__item[data-selected="true"]) {
+    background-color: var(--surface);
+    box-shadow: inset 0 0 0 2px var(--surface-secondary);
+  }
+
+  .list-view__item[data-selected="true"] {
+    background: var(--selected-row-fill);
+    box-shadow: inset 0 0 0 1px var(--selected-row-border);
+  }
+
+  .data-grid .table__row[data-selected="true"] .table__cell {
+    background: var(--selected-row-fill);
   }
 
   /* Constrained popover height for TimeZone and long select lists */
@@ -183,9 +298,9 @@
     overscroll-behavior: contain;
   }
 
-  /* Drawer sizing for rich detail/editor sheets */
+  /* Drawer sizing for detail & creation sheets */
   .rb-drawer-wide {
-    width: min(44rem, calc(100vw - 1rem));
+    width: min(52rem, calc(100vw - 1rem));
     max-width: none;
   }
 

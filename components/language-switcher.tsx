@@ -5,7 +5,13 @@ import type { Locale } from "@/lib/i18n";
 import { Glyph } from "./icons";
 import { useTranslations } from "./locale-provider";
 
-export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
+export function LanguageSwitcher({
+  compact = false,
+  fullWidth = false,
+}: {
+  compact?: boolean;
+  fullWidth?: boolean;
+}) {
   const { locale, setLocale, t } = useTranslations();
 
   const currentLabel =
@@ -19,15 +25,25 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
     <Dropdown>
       <Button
         aria-label={t("language.select")}
+        fullWidth={!compact && fullWidth}
         isIconOnly={compact}
         size="sm"
         variant="ghost"
-        className={compact ? "size-9" : "justify-start gap-2"}
+        className={
+          compact
+            ? "text-muted hover:text-foreground size-9 rounded-xl"
+            : fullWidth
+              ? "text-muted hover:text-foreground h-9 justify-between gap-2 rounded-xl px-2.5 font-normal"
+              : "text-muted hover:text-foreground h-9 justify-start gap-2 rounded-xl px-2.5 font-normal"
+        }
       >
-        <Glyph name="languages" size={16} />
-        {!compact && <span className="text-xs font-medium">{currentLabel}</span>}
+        <span className="flex min-w-0 items-center gap-2.5">
+          <Glyph name="languages" size={16} />
+          {!compact && <span className="truncate text-sm">{currentLabel}</span>}
+        </span>
+        {!compact && fullWidth && <Glyph name="chevronDown" size={13} className="text-muted/70 shrink-0" />}
       </Button>
-      <Dropdown.Popover className="min-w-[168px]" placement="top start">
+      <Dropdown.Popover className="min-w-[168px]" placement={fullWidth ? "top start" : "bottom end"}>
         <Dropdown.Menu
           aria-label={t("language.select")}
           selectedKeys={new Set([locale])}
