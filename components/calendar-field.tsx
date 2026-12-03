@@ -244,7 +244,7 @@ export function DateTagInput({
             <CalendarPopoverContent label={t("calendar.chooseDate")} />
           </DatePicker.Popover>
         </DatePicker>
-        <Button isDisabled={!draftDate} size="sm" variant="outline" onPress={addDraft}>
+        <Button isDisabled={!draftDate} size="md" variant="outline" onPress={addDraft}>
           <Glyph name="plus" size={14} />
           <span>{tx("tasks.addDate")}</span>
         </Button>

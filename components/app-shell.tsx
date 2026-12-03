@@ -34,7 +34,7 @@ function SidebarNavigationContent({
 }) {
   const pathname = usePathname();
   const { t, tx } = useTranslations();
-  const { isOpen: sidebarIsOpen } = useSidebar();
+  const { isOpen: sidebarIsOpen, setMobileOpen } = useSidebar();
   const collapsed = !isMobile && !sidebarIsOpen;
 
   return (
@@ -72,26 +72,35 @@ function SidebarNavigationContent({
         </Sidebar.Group>
       </Sidebar.Content>
 
-      <Sidebar.Footer className={collapsed ? "items-center gap-1.5 px-1.5 pb-4" : "gap-1 px-3 pb-4"}>
-        <div className={collapsed ? "flex flex-col items-center gap-1" : "flex flex-col gap-0.5"}>
-          <LanguageSwitcher compact={collapsed} fullWidth />
-          <ThemeToggle compact={collapsed} fullWidth />
-        </div>
-
-        <Sidebar.Menu aria-label={tx("shell.systemSection")}>
-          <Sidebar.MenuItem
-            className="text-danger-soft-foreground [&_.sidebar__menu-icon]:text-danger-soft-foreground [&_.sidebar__menu-label]:text-danger-soft-foreground"
-            id="sign-out"
-            textValue={t("common.signOut")}
-            tooltip={collapsed ? t("common.signOut") : undefined}
-            onAction={onRequestSignOut}
-          >
-            <Sidebar.MenuIcon>
+      <Sidebar.Footer className={collapsed ? "items-center px-1.5 pb-5" : "px-3 pb-5"}>
+        {collapsed ? (
+          <Tooltip delay={350}>
+            <Button
+              isIconOnly
+              aria-label={t("common.signOut")}
+              className="rb-sidebar-compact-action rb-sign-out-btn rounded-xl"
+              size="md"
+              variant="danger-soft"
+              onPress={onRequestSignOut}
+            >
               <Glyph name="logout" size={16} />
-            </Sidebar.MenuIcon>
-            <Sidebar.MenuLabel>{t("common.signOut")}</Sidebar.MenuLabel>
-          </Sidebar.MenuItem>
-        </Sidebar.Menu>
+            </Button>
+            <Tooltip.Content>{t("common.signOut")}</Tooltip.Content>
+          </Tooltip>
+        ) : (
+          <Button
+            fullWidth
+            className="rb-sign-out-btn h-10 justify-start gap-2.5 rounded-xl px-3 font-medium"
+            variant="danger-soft"
+            onPress={() => {
+              if (isMobile) setMobileOpen(false);
+              onRequestSignOut();
+            }}
+          >
+            <Glyph name="logout" size={16} />
+            <span>{t("common.signOut")}</span>
+          </Button>
+        )}
       </Sidebar.Footer>
     </>
   );
@@ -134,23 +143,28 @@ export function AppShell({
         onSidebarOpenChange={setSidebarOpen}
         navbar={
           <Navbar className="rb-navbar" maxWidth="full">
-            <Navbar.Header className="rb-navbar-header px-0">
+            <Navbar.Header className="rb-navbar-header">
               <AppLayout.MenuToggle aria-label={t("nav.open")} />
-              <Sidebar.Trigger aria-label={sidebarOpen ? t("nav.collapse") : t("nav.expand")} />
+              <Sidebar.Trigger
+                aria-label={sidebarOpen ? t("nav.collapse") : t("nav.expand")}
+                className="-ms-1.5 size-9"
+              />
 
               <Navbar.Spacer />
 
               <Navbar.Content className="gap-2">
                 <Button
                   aria-label={tx("shell.quickActions")}
-                  className="bg-surface/80 text-muted hover:text-foreground border-border/80 hidden h-9 gap-2 border px-3 text-xs font-normal sm:inline-flex"
-                  size="sm"
+                  className="bg-surface/90 text-muted hover:text-foreground border-border/80 hidden h-9 w-52 justify-between rounded-full border px-3.5 text-xs font-normal shadow-xs sm:inline-flex md:w-64"
+                  size="md"
                   variant="ghost"
                   onPress={onOpenCommandPalette}
                 >
-                  <Glyph name="search" size={14} />
-                  <span>{tx("shell.quickActions")}</span>
-                  <Kbd className="ms-1 text-[11px]">
+                  <span className="flex items-center gap-2">
+                    <Glyph name="search" size={14} />
+                    <span>{tx("shell.quickActions")}</span>
+                  </span>
+                  <Kbd className="text-[11px]">
                     <Kbd.Abbr keyValue="command" />
                     <Kbd.Content>K</Kbd.Content>
                   </Kbd>
@@ -160,30 +174,34 @@ export function AppShell({
                   <Button
                     isIconOnly
                     aria-label={tx("shell.quickActions")}
-                    className="sm:hidden"
-                    size="sm"
+                    className="text-muted hover:text-foreground size-9 rounded-full sm:hidden"
+                    size="md"
                     variant="ghost"
                     onPress={onOpenCommandPalette}
                   >
-                    <Glyph name="search" size={16} />
+                    <Glyph name="search" size={17} />
                   </Button>
                   <Tooltip.Content>{tx("shell.quickActions")}</Tooltip.Content>
                 </Tooltip>
+
+                <ThemeToggle compact placement="bottom end" />
+                <LanguageSwitcher compact placement="bottom end" />
 
                 <Tooltip>
                   <Button
                     isIconOnly
                     aria-label={t("nav.refresh")}
-                    size="sm"
+                    className="rb-navbar-refresh text-muted hover:text-foreground size-9 rounded-full"
+                    size="md"
                     variant="ghost"
                     onPress={onRefresh}
                   >
-                    {isSyncing ? <Spinner size="sm" /> : <Glyph name="refresh" size={16} />}
+                    {isSyncing ? <Spinner size="sm" /> : <Glyph name="refresh" size={17} />}
                   </Button>
                   <Tooltip.Content>{isSyncing ? t("common.syncing") : t("nav.refresh")}</Tooltip.Content>
                 </Tooltip>
 
-                <Button variant="primary" onPress={onNewReminder}>
+                <Button size="md" variant="primary" onPress={onNewReminder}>
                   <Glyph name="plus" size={16} />
                   <span>{t("nav.newReminder")}</span>
                 </Button>

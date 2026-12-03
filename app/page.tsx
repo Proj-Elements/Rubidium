@@ -1,7 +1,7 @@
 "use client";
 
 import { Alert, Button, Card, Chip, Skeleton, ToggleButton, ToggleButtonGroup } from "@heroui/react";
-import { ChartTooltip, EmptyState, KPIGroup, ListView } from "@heroui-pro/react";
+import { ChartTooltip, EmptyState, ListView } from "@heroui-pro/react";
 import { BarChart } from "@heroui-pro/react/bar-chart";
 import { KPI } from "@heroui-pro/react/kpi";
 import { useRouter } from "next/navigation";
@@ -295,78 +295,79 @@ export default function OverviewPage() {
             )}
           </Card>
 
-          {/* 4-Card KPI Strip — clean 2x2 on mobile, 4 equal columns on md+ */}
-          <section aria-label={t("overview.metricLabel")}>
-            <KPIGroup className="rb-kpi-strip bg-surface divide-separator grid grid-cols-2 rounded-2xl shadow-surface md:grid-cols-4 md:divide-x">
-              <KPI className="border-b border-e border-separator p-4 sm:p-5 md:border-e-0 md:border-b-0">
-                <KPI.Header>
-                  <KPI.Icon className="bg-accent-soft text-accent">
-                    <Glyph name="bell" size={16} />
-                  </KPI.Icon>
-                  <KPI.Title className="text-xs sm:text-sm">{t("overview.activeReminders")}</KPI.Title>
-                </KPI.Header>
-                <KPI.Content>
-                  <KPI.Value className="tabular-nums" maximumFractionDigits={0} value={data.stats.active} />
-                  <span className="text-muted text-xs tabular-nums">
-                    {tx("overview.pausedCount", { count: data.stats.paused })}
-                  </span>
-                </KPI.Content>
-              </KPI>
+          {/* 4-Card KPI Strip — separate balanced HeroUI KPI cards without meaningless divider lines */}
+          <section
+            aria-label={t("overview.metricLabel")}
+            className="grid grid-cols-2 gap-4 md:grid-cols-4"
+          >
+            <KPI className="bg-surface shadow-surface rounded-2xl p-4 sm:p-5">
+              <KPI.Header>
+                <KPI.Icon className="bg-accent-soft text-accent">
+                  <Glyph name="bell" size={16} />
+                </KPI.Icon>
+                <KPI.Title className="text-xs sm:text-sm">{t("overview.activeReminders")}</KPI.Title>
+              </KPI.Header>
+              <KPI.Content>
+                <KPI.Value className="tabular-nums" maximumFractionDigits={0} value={data.stats.active} />
+                <span className="text-muted text-xs tabular-nums">
+                  {tx("overview.pausedCount", { count: data.stats.paused })}
+                </span>
+              </KPI.Content>
+            </KPI>
 
-              <KPI className="border-b border-separator p-4 sm:p-5 md:border-b-0">
-                <KPI.Header>
-                  <KPI.Icon status="success">
-                    <Glyph name="circleCheck" size={16} />
-                  </KPI.Icon>
-                  <KPI.Title className="text-xs sm:text-sm">{t("overview.deliveredToday")}</KPI.Title>
-                </KPI.Header>
-                <KPI.Content>
-                  <KPI.Value className="tabular-nums" maximumFractionDigits={0} value={data.stats.todaySent} />
-                  <span className="text-muted text-xs tabular-nums">
-                    {tx("overview.totalVolume", { count: data.stats.totalSent })}
-                  </span>
-                </KPI.Content>
-              </KPI>
+            <KPI className="bg-surface shadow-surface rounded-2xl p-4 sm:p-5">
+              <KPI.Header>
+                <KPI.Icon status="success">
+                  <Glyph name="circleCheck" size={16} />
+                </KPI.Icon>
+                <KPI.Title className="text-xs sm:text-sm">{t("overview.deliveredToday")}</KPI.Title>
+              </KPI.Header>
+              <KPI.Content>
+                <KPI.Value className="tabular-nums" maximumFractionDigits={0} value={data.stats.todaySent} />
+                <span className="text-muted text-xs tabular-nums">
+                  {tx("overview.totalVolume", { count: data.stats.totalSent })}
+                </span>
+              </KPI.Content>
+            </KPI>
 
-              <KPI className="border-e border-separator p-4 sm:p-5 md:border-e-0">
-                <KPI.Header>
-                  <KPI.Icon
-                    className={data.deliveries.retrying > 0 ? undefined : "bg-surface-secondary text-muted"}
-                    status={data.deliveries.retrying > 0 ? "warning" : undefined}
-                  >
-                    <Glyph name="send" size={16} />
-                  </KPI.Icon>
-                  <KPI.Title className="text-xs sm:text-sm">{t("overview.pendingDeliveries")}</KPI.Title>
-                </KPI.Header>
-                <KPI.Content>
-                  <KPI.Value className="tabular-nums" maximumFractionDigits={0} value={data.deliveries.pending} />
-                  <span className="text-muted text-xs tabular-nums">
-                    {data.deliveries.retrying > 0
-                      ? `${t("overview.retrying")}: ${data.deliveries.retrying}`
-                      : tx("overview.activeQueueHealthy")}
-                  </span>
-                </KPI.Content>
-              </KPI>
+            <KPI className="bg-surface shadow-surface rounded-2xl p-4 sm:p-5">
+              <KPI.Header>
+                <KPI.Icon
+                  className={data.deliveries.retrying > 0 ? undefined : "bg-surface-secondary text-muted"}
+                  status={data.deliveries.retrying > 0 ? "warning" : undefined}
+                >
+                  <Glyph name="send" size={16} />
+                </KPI.Icon>
+                <KPI.Title className="text-xs sm:text-sm">{t("overview.pendingDeliveries")}</KPI.Title>
+              </KPI.Header>
+              <KPI.Content>
+                <KPI.Value className="tabular-nums" maximumFractionDigits={0} value={data.deliveries.pending} />
+                <span className="text-muted text-xs tabular-nums">
+                  {data.deliveries.retrying > 0
+                    ? `${t("overview.retrying")}: ${data.deliveries.retrying}`
+                    : tx("overview.activeQueueHealthy")}
+                </span>
+              </KPI.Content>
+            </KPI>
 
-              <KPI className="p-4 sm:p-5">
-                <KPI.Header>
-                  <KPI.Icon className="bg-accent-soft text-accent">
-                    <Glyph name="calendar" size={16} />
-                  </KPI.Icon>
-                  <KPI.Title className="text-xs sm:text-sm">{t("overview.nextSevenDays")}</KPI.Title>
-                </KPI.Header>
-                <KPI.Content>
-                  <KPI.Value
-                    className="tabular-nums"
-                    maximumFractionDigits={0}
-                    value={sevenDayScheduledTotal}
-                  />
-                  <span className="text-muted text-xs tabular-nums">
-                    {tx("overview.sevenDayDeliveries")}: {sevenDayActivityTotal}
-                  </span>
-                </KPI.Content>
-              </KPI>
-            </KPIGroup>
+            <KPI className="bg-surface shadow-surface rounded-2xl p-4 sm:p-5">
+              <KPI.Header>
+                <KPI.Icon className="bg-accent-soft text-accent">
+                  <Glyph name="calendar" size={16} />
+                </KPI.Icon>
+                <KPI.Title className="text-xs sm:text-sm">{t("overview.nextSevenDays")}</KPI.Title>
+              </KPI.Header>
+              <KPI.Content>
+                <KPI.Value
+                  className="tabular-nums"
+                  maximumFractionDigits={0}
+                  value={sevenDayScheduledTotal}
+                />
+                <span className="text-muted text-xs tabular-nums">
+                  {tx("overview.sevenDayDeliveries")}: {sevenDayActivityTotal}
+                </span>
+              </KPI.Content>
+            </KPI>
           </section>
 
           {/* Main 2-Column Analytical & Schedule Grid */}

@@ -14,6 +14,7 @@ const en = {
   "shell.sourceRepo": "Source repository",
   "shell.themeLabel": "Appearance",
   "shell.languageLabel": "Language",
+  "shell.currentPage": "Current",
 
   "gate.eyebrow": "Self-hosted Reminder Service",
   "gate.setupSubtitle": "Set an access password and display time zone to initialize your workspace.",
@@ -99,6 +100,7 @@ const zhCN: Record<ExtraMessageKey, string> = {
   "shell.sourceRepo": "源码仓库",
   "shell.themeLabel": "外观模式",
   "shell.languageLabel": "界面语言",
+  "shell.currentPage": "当前",
 
   "gate.eyebrow": "自托管定时提醒服务",
   "gate.setupSubtitle": "设置访问密码与显示时区，完成工作空间初始化。",
@@ -182,6 +184,7 @@ const zhTW: Record<ExtraMessageKey, string> = {
   "shell.sourceRepo": "原始碼倉庫",
   "shell.themeLabel": "外觀模式",
   "shell.languageLabel": "介面語言",
+  "shell.currentPage": "目前",
 
   "gate.eyebrow": "自託管定時提醒服務",
   "gate.setupSubtitle": "設定存取密碼與顯示時區，完成工作空間初始化。",

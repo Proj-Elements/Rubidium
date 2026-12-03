@@ -539,7 +539,7 @@ function DeliveriesPageInner() {
               <Chip.Label>{selectedCount}</Chip.Label>
             </Chip>
           </ActionBar.Prefix>
-          <Separator orientation="vertical" />
+          <Separator className="h-4" orientation="vertical" />
           <ActionBar.Content>
             <Button
               aria-label={t("delivery.retryMany")}
@@ -563,7 +563,7 @@ function DeliveriesPageInner() {
               <span className="action-bar__label">{t("delivery.cancelMany")}</span>
             </Button>
           </ActionBar.Content>
-          <Separator orientation="vertical" />
+          <Separator className="h-4" orientation="vertical" />
           <ActionBar.Suffix>
             <Tooltip>
               <Button

@@ -116,21 +116,36 @@ export function CommandPalette({
                   <span>{t("nav.overview")}</span>
                   {pathname === "/" && (
                     <Chip className="ms-auto" size="sm" variant="soft" color="accent">
-                      {t("common.done")}
+                      <Chip.Label>{tx("shell.currentPage")}</Chip.Label>
                     </Chip>
                   )}
                 </Command.Item>
                 <Command.Item id="nav:reminders" textValue={t("nav.reminders")}>
                   <Glyph name="bell" size={16} />
                   <span>{t("nav.reminders")}</span>
+                  {pathname === "/tasks" && (
+                    <Chip className="ms-auto" size="sm" variant="soft" color="accent">
+                      <Chip.Label>{tx("shell.currentPage")}</Chip.Label>
+                    </Chip>
+                  )}
                 </Command.Item>
                 <Command.Item id="nav:deliveries" textValue={t("nav.deliveries")}>
                   <Glyph name="inbox" size={16} />
                   <span>{t("nav.deliveries")}</span>
+                  {pathname === "/deliveries" && (
+                    <Chip className="ms-auto" size="sm" variant="soft" color="accent">
+                      <Chip.Label>{tx("shell.currentPage")}</Chip.Label>
+                    </Chip>
+                  )}
                 </Command.Item>
                 <Command.Item id="nav:settings" textValue={t("nav.settings")}>
                   <Glyph name="gear" size={16} />
                   <span>{t("nav.settings")}</span>
+                  {pathname === "/settings" && (
+                    <Chip className="ms-auto" size="sm" variant="soft" color="accent">
+                      <Chip.Label>{tx("shell.currentPage")}</Chip.Label>
+                    </Chip>
+                  )}
                 </Command.Item>
               </Command.Group>
 

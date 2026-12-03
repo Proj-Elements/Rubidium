@@ -60,16 +60,16 @@
     color-mix(in oklab, var(--accent) 22%, transparent)
   );
   --danger-soft: light-dark(
-    color-mix(in oklab, var(--danger) 13%, transparent),
-    color-mix(in oklab, var(--danger) 18%, transparent)
+    color-mix(in oklab, var(--danger) 14%, transparent),
+    color-mix(in oklab, var(--danger) 20%, transparent)
   );
   --danger-soft-foreground: light-dark(
-    color-mix(in oklab, var(--danger) 74%, var(--foreground) 28%),
-    color-mix(in oklab, var(--danger) 82%, var(--foreground) 24%)
+    color-mix(in oklab, var(--danger) 82%, var(--foreground) 18%),
+    oklch(0.76 0.165 24)
   );
   --danger-soft-hover: light-dark(
-    color-mix(in oklab, var(--danger) 19%, transparent),
-    color-mix(in oklab, var(--danger) 24%, transparent)
+    color-mix(in oklab, var(--danger) 21%, transparent),
+    color-mix(in oklab, var(--danger) 28%, transparent)
   );
   --warning-soft: light-dark(
     color-mix(in oklab, var(--warning) 14%, transparent),
@@ -224,7 +224,7 @@
     border-bottom: none;
   }
 
-  .rb-navbar-header {
+  .rb-navbar .rb-navbar-header {
     width: 100%;
     max-width: 82rem;
     margin-inline: auto;
@@ -239,6 +239,15 @@
     margin-inline: auto;
     padding-inline: clamp(1rem, 3vw, 2.5rem);
     padding-block: 1.5rem 4.5rem;
+  }
+
+  /* Sidebar compact icon actions (rail collapsed footer) */
+  .rb-sidebar-compact-action {
+    width: 2.5rem;
+    min-width: 2.5rem;
+    height: 2.5rem;
+    min-height: 2.5rem;
+    padding: 0;
   }
 
   /* Settings clean underline tabs without full-width stretch */
@@ -390,8 +399,19 @@
 
   @media (pointer: coarse), (height <= 32rem) {
     .rb-navbar .button,
-    .rb-sidebar .sidebar__menu-item-content {
+    .rb-sidebar .sidebar__menu-item-content,
+    .rb-sign-out-btn {
       min-height: 2.75rem;
+    }
+
+    .rb-navbar-refresh {
+      display: none;
+    }
+  }
+
+  @media (width < 40rem) {
+    .rb-navbar-refresh {
+      display: none;
     }
   }
 

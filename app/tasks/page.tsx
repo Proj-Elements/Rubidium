@@ -692,7 +692,7 @@ function TasksPageInner() {
               <Chip.Label>{selectedCount}</Chip.Label>
             </Chip>
           </ActionBar.Prefix>
-          <Separator orientation="vertical" />
+          <Separator className="h-4" orientation="vertical" />
           <ActionBar.Content>
             {hasPausedOrArchivedSelected && (
               <Button
@@ -760,7 +760,7 @@ function TasksPageInner() {
               </Button>
             )}
           </ActionBar.Content>
-          <Separator orientation="vertical" />
+          <Separator className="h-4" orientation="vertical" />
           <ActionBar.Suffix>
             <Tooltip>
               <Button

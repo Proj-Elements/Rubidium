@@ -309,6 +309,7 @@ export function ChannelManager() {
                     </Button>
                     {!channel.isDefault && (
                       <Button
+                        isIconOnly
                         aria-label={t("channel.deleteNamed", { name: channel.name })}
                         size="sm"
                         variant="danger-soft"

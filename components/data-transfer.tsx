@@ -276,7 +276,13 @@ export function DataTransfer({
               {tx("settings.auditDescription")}
             </Card.Description>
           </div>
-          <Button size="sm" variant="ghost" onPress={() => void refreshAudit()}>
+          <Button
+            isIconOnly
+            aria-label={t("nav.refresh")}
+            size="sm"
+            variant="ghost"
+            onPress={() => void refreshAudit()}
+          >
             <Glyph name="refresh" size={14} />
           </Button>
         </Card.Header>

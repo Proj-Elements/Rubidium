@@ -86,9 +86,11 @@ export function useTheme() {
 export function ThemeToggle({
   compact = false,
   fullWidth = false,
+  placement,
 }: {
   compact?: boolean;
   fullWidth?: boolean;
+  placement?: "top start" | "bottom end" | "bottom start";
 }) {
   const { theme, setTheme } = useTheme();
   const { t, tx } = useTranslations();
@@ -103,23 +105,28 @@ export function ThemeToggle({
         aria-label={`${tx("shell.themeLabel")}: ${label}`}
         fullWidth={!compact && fullWidth}
         isIconOnly={compact}
-        size="sm"
+        size="md"
         variant="ghost"
         className={
           compact
-            ? "text-muted hover:text-foreground size-9 rounded-xl"
+            ? "text-muted hover:text-foreground size-9 rounded-full"
             : fullWidth
               ? "text-muted hover:text-foreground h-9 justify-between gap-2 rounded-xl px-2.5 font-normal"
               : "text-muted hover:text-foreground h-9 justify-start gap-2 rounded-xl px-2.5 font-normal"
         }
       >
         <span className="flex min-w-0 items-center gap-2.5">
-          <Glyph name={iconName} size={16} />
+          <Glyph name={iconName} size={17} />
           {!compact && <span className="truncate text-sm">{label}</span>}
         </span>
-        {!compact && fullWidth && <Glyph name="chevronDown" size={13} className="text-muted/70 shrink-0" />}
+        {!compact && fullWidth && (
+          <Glyph name="chevronDown" size={13} className="text-muted/70 shrink-0" />
+        )}
       </Button>
-      <Dropdown.Popover className="min-w-[168px]" placement={fullWidth ? "top start" : "bottom end"}>
+      <Dropdown.Popover
+        className="min-w-[168px]"
+        placement={placement ?? (fullWidth ? "top start" : "bottom end")}
+      >
         <Dropdown.Menu
           aria-label={tx("shell.themeLabel")}
           selectedKeys={new Set([theme])}

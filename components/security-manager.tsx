@@ -341,7 +341,7 @@ export function SecurityManager({
                   variant="primary"
                 />
                 <Button
-                  size="sm"
+                  size="md"
                   variant="outline"
                   onPress={() => void copyText(mcpAddress, t("security.mcpCopied"))}
                 >

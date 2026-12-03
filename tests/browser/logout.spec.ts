@@ -7,14 +7,14 @@ test("logout is accessible on desktop and mobile with explicit confirmation", as
   await page.getByLabel("访问密码").fill("browser-regression-password");
   await page.getByRole("button", { name: "进入工作空间" }).click();
 
-  const logout = page.getByRole("row", { name: "退出登录", exact: true });
+  const logout = page.getByRole("button", { name: "退出登录", exact: true });
   await expect(logout).toBeVisible();
 
   await page.setViewportSize({ width: 568, height: 320 });
   await page.getByRole("button", { name: "打开导航" }).click();
   const mobileNavigation = page.locator(".sidebar__mobile-dialog");
   await expect(mobileNavigation).toBeVisible();
-  const mobileLogout = mobileNavigation.getByRole("row", { name: "退出登录", exact: true });
+  const mobileLogout = mobileNavigation.getByRole("button", { name: "退出登录", exact: true });
   await mobileLogout.scrollIntoViewIfNeeded();
   await expect(mobileLogout).toBeVisible();
   await page.mouse.click(520, 160);
