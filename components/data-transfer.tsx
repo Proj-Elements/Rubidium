@@ -16,6 +16,7 @@ import {
   toast,
 } from "@heroui/react";
 import { DropZone, EmptyState, ListView } from "@heroui-pro/react";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type { MessageKey } from "@/lib/i18n";
 import { transferPasswordValidationIssue } from "@/lib/password-policy";
@@ -72,6 +73,7 @@ export function DataTransfer({
 }: {
   displayTimeZone?: string;
 }) {
+  const router = useRouter();
   const { locale, t, tx } = useTranslations();
   const { notifyChange } = useWorkspace();
 
@@ -122,7 +124,7 @@ export function DataTransfer({
         type: "application/json",
       });
       const url = URL.createObjectURL(blob);
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
       const link = document.createElement("a");
       link.href = url;
       link.download = t("transfer.exportedFileName", { timestamp: stamp });
@@ -191,7 +193,7 @@ export function DataTransfer({
       setImportEnvelope(null);
       setImportPassphrase("");
       notifyChange();
-      await refreshAudit();
+      router.push("/");
     } catch (err) {
       setConfirmReplaceOpen(false);
       setImportError(errorMessage(err, locale));
@@ -339,7 +341,7 @@ export function DataTransfer({
 
       {/* Export Modal */}
       <Modal.Backdrop isOpen={exportOpen} onOpenChange={setExportOpen}>
-        <Modal.Container size="md">
+        <Modal.Container scroll="inside" size="md">
           <Modal.Dialog>
             <Modal.Header>
               <Modal.Heading>{t("transfer.exportTitle")}</Modal.Heading>
@@ -390,7 +392,7 @@ export function DataTransfer({
 
       {/* Import Modal with HeroUI Pro DropZone */}
       <Modal.Backdrop isOpen={importOpen} onOpenChange={setImportOpen}>
-        <Modal.Container size="md">
+        <Modal.Container scroll="inside" size="md">
           <Modal.Dialog>
             <Modal.Header>
               <Modal.Heading>{t("transfer.importTitle")}</Modal.Heading>

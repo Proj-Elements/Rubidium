@@ -308,7 +308,7 @@ export function ChannelManager() {
                       onPress={() => openEditor({ mode: "edit", channel })}
                     >
                       <Glyph name="edit" size={14} />
-                      {t("common.save") === "保存" ? "编辑" : "Edit"}
+                      {tx("channel.editShort")}
                     </Button>
                     {!channel.isDefault && (
                       <Button

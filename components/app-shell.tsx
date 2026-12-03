@@ -18,8 +18,6 @@ import { useTranslations } from "./locale-provider";
 import { ThemeToggle } from "./theme-provider";
 import { useNavigationGuard } from "./use-unsaved";
 
-const SOURCE_REPO_URL = "https://github.com/Proj-Elements/Rubidium";
-
 interface NavItem {
   id: string;
   href: string;
@@ -93,20 +91,6 @@ function SidebarNavigationContent({
         </div>
 
         <Sidebar.Menu aria-label={tx("shell.systemSection")}>
-          <Sidebar.MenuItem
-            href={SOURCE_REPO_URL}
-            id="source-repo"
-            rel="noopener noreferrer"
-            target="_blank"
-            textValue={tx("shell.sourceRepo")}
-            tooltip={collapsed ? tx("shell.sourceRepo") : undefined}
-          >
-            <Sidebar.MenuIcon>
-              <Glyph name="link" size={16} />
-            </Sidebar.MenuIcon>
-            <Sidebar.MenuLabel>{tx("shell.sourceRepo")}</Sidebar.MenuLabel>
-          </Sidebar.MenuItem>
-
           <Sidebar.MenuItem
             id="sign-out"
             textValue={t("common.signOut")}

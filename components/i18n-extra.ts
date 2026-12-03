@@ -80,6 +80,7 @@ const en = {
   "settings.channelTypeNtfy": "Ntfy",
   "settings.channelDefaultBadge": "Default",
   "settings.channelDescription": "Configure Bark or Ntfy endpoints and test live delivery.",
+  "channel.editShort": "Edit",
 };
 
 export type ExtraMessageKey = keyof typeof en;
@@ -164,6 +165,7 @@ const zhCN: Record<ExtraMessageKey, string> = {
   "settings.channelTypeNtfy": "Ntfy",
   "settings.channelDefaultBadge": "默认",
   "settings.channelDescription": "配置 Bark 或 Ntfy 推送服务地址并发送测试通知。",
+  "channel.editShort": "编辑",
 };
 
 const zhTW: Record<ExtraMessageKey, string> = {
@@ -246,6 +248,7 @@ const zhTW: Record<ExtraMessageKey, string> = {
   "settings.channelTypeNtfy": "Ntfy",
   "settings.channelDefaultBadge": "預設",
   "settings.channelDescription": "設定 Bark 或 Ntfy 推播服務位址並發送測試通知。",
+  "channel.editShort": "編輯",
 };
 
 const tables: Record<Locale, Record<ExtraMessageKey, string>> = {
