@@ -248,7 +248,7 @@ export function ChannelManager() {
                           </h3>
                           {channel.isDefault && (
                             <Chip color="accent" size="sm" variant="soft">
-                              {t("channel.default")}
+                              <Chip.Label>{t("channel.default")}</Chip.Label>
                             </Chip>
                           )}
                         </div>
@@ -259,28 +259,28 @@ export function ChannelManager() {
                       </div>
                     </div>
                     <Chip className="shrink-0" size="sm" variant="soft">
-                      {channel.type === "bark" ? "Bark" : "Ntfy"}
+                      <Chip.Label>{channel.type === "bark" ? "Bark" : "Ntfy"}</Chip.Label>
                     </Chip>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
                     {missingBarkKey ? (
                       <Chip color="warning" size="sm" variant="soft">
-                        {t("channel.missingKey")}
+                        <Chip.Label>{t("channel.missingKey")}</Chip.Label>
                       </Chip>
                     ) : channel.credentialConfigured ? (
                       <Chip color="success" size="sm" variant="soft">
-                        {t("channel.credentialsConfigured")}
+                        <Chip.Label>{t("channel.credentialsConfigured")}</Chip.Label>
                       </Chip>
                     ) : (
                       <Chip size="sm" variant="soft">
-                        {t("channel.noToken")}
+                        <Chip.Label>{t("channel.noToken")}</Chip.Label>
                       </Chip>
                     )}
 
                     {isHttp && (
                       <Chip color="warning" size="sm" variant="soft">
-                        {t("channel.httpWarning")}
+                        <Chip.Label>{t("channel.httpWarning")}</Chip.Label>
                       </Chip>
                     )}
                   </div>
@@ -334,17 +334,17 @@ export function ChannelManager() {
         }}
       >
         <Drawer.Content placement="right">
-          <Drawer.Dialog className="rb-drawer-medium flex h-full flex-col p-0">
-            <Drawer.Header className="border-border shrink-0 flex-row items-center justify-start gap-3 border-b px-6 py-4">
+          <Drawer.Dialog className="rb-drawer-medium rb-drawer-dialog flex h-full flex-col">
+            <Drawer.Header className="!items-center">
               <Button
                 isIconOnly
                 aria-label={t("channel.closeEditor")}
-                className="-ms-1 shrink-0"
+                className="rb-drawer-close shrink-0"
                 size="sm"
                 variant="tertiary"
                 onPress={requestCloseEditor}
               >
-                <Glyph name="close" size={16} />
+                <Glyph name="close" size={15} />
               </Button>
               <Drawer.Heading className="text-base font-bold">
                 {editingChannel ? t("channel.edit") : t("channel.add")}
@@ -352,7 +352,7 @@ export function ChannelManager() {
             </Drawer.Header>
 
             <Form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSave}>
-              <Drawer.Body className="flex flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
+              <Drawer.Body className="flex flex-1 flex-col gap-4 overflow-y-auto">
                 {submitError && (
                   <Alert status="danger">
                     <Alert.Indicator />
@@ -377,29 +377,29 @@ export function ChannelManager() {
                   />
                 </TextField>
 
-                <div className="flex flex-col gap-1.5">
-                  <Label>{t("channel.type")}</Label>
-                  <Segment
-                    selectedKey={draft.type}
-                    size="sm"
-                    onSelectionChange={(key) => {
-                      const nextType = String(key) as ChannelType;
-                      setDraft((prev) => ({
-                        ...prev,
-                        type: nextType,
-                        endpoint:
-                          !editingChannel &&
-                          (prev.endpoint === defaultEndpointFor(prev.type) || !prev.endpoint)
-                            ? defaultEndpointFor(nextType)
-                            : prev.endpoint,
-                        topic: nextType === "bark" ? "" : prev.topic,
-                      }));
-                    }}
-                  >
-                    <Segment.Item id="bark">Bark</Segment.Item>
-                    <Segment.Item id="ntfy">Ntfy</Segment.Item>
-                  </Segment>
-                </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label>{t("channel.type")}</Label>
+                    <Segment
+                      className="rb-segment-h9"
+                      selectedKey={draft.type}
+                      onSelectionChange={(key) => {
+                        const nextType = String(key) as ChannelType;
+                        setDraft((prev) => ({
+                          ...prev,
+                          type: nextType,
+                          endpoint:
+                            !editingChannel &&
+                            (prev.endpoint === defaultEndpointFor(prev.type) || !prev.endpoint)
+                              ? defaultEndpointFor(nextType)
+                              : prev.endpoint,
+                          topic: nextType === "bark" ? "" : prev.topic,
+                        }));
+                      }}
+                    >
+                      <Segment.Item id="bark">Bark</Segment.Item>
+                      <Segment.Item id="ntfy">Ntfy</Segment.Item>
+                    </Segment>
+                  </div>
 
                 <TextField
                   fullWidth
@@ -494,7 +494,7 @@ export function ChannelManager() {
                 )}
               </Drawer.Body>
 
-              <Drawer.Footer className="border-border flex items-center justify-end gap-2 border-t px-6 py-4">
+              <Drawer.Footer className="flex items-center justify-end gap-2">
                 <Button variant="outline" onPress={requestCloseEditor}>
                   {t("common.cancel")}
                 </Button>

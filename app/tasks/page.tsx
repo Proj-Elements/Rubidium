@@ -537,7 +537,9 @@ function TasksPageInner() {
           <div className="w-44 sm:hidden">
             <Select
               aria-label={t("taskStatus.filter")}
+              className="[&_[data-slot=select-trigger]]:border-border/80 [&_[data-slot=select-trigger]]:bg-surface [&_[data-slot=select-trigger]]:border [&_[data-slot=select-trigger]]:shadow-xs"
               selectedKey={statusFilter}
+              variant="secondary"
               onSelectionChange={(key) => {
                 setStatusFilter(String(key ?? "all") as StatusFilter);
                 setPage(1);
@@ -587,8 +589,9 @@ function TasksPageInner() {
 
         <SearchField
           aria-label={t("taskStatus.search")}
-          className="w-full lg:w-72"
+          className="[&_[data-slot=search-field-group]]:border-border/80 [&_[data-slot=search-field-group]]:bg-surface w-full lg:w-72 [&_[data-slot=search-field-group]]:border [&_[data-slot=search-field-group]]:shadow-xs"
           value={searchInput}
+          variant="secondary"
           onChange={setSearchInput}
         >
           <SearchField.Group>
@@ -685,8 +688,8 @@ function TasksPageInner() {
       <ActionBar aria-label={t("records.bulk")} isOpen={selectedCount > 0}>
         <div className="rb-action-bar flex items-center gap-2">
           <ActionBar.Prefix>
-            <Chip className="shrink-0 tabular-nums" size="sm">
-              {selectedCount}
+            <Chip className="shrink-0 tabular-nums" color="accent" size="sm" variant="soft">
+              <Chip.Label>{selectedCount}</Chip.Label>
             </Chip>
           </ActionBar.Prefix>
           <Separator orientation="vertical" />

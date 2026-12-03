@@ -80,6 +80,7 @@ function SidebarNavigationContent({
 
         <Sidebar.Menu aria-label={tx("shell.systemSection")}>
           <Sidebar.MenuItem
+            className="text-danger-soft-foreground [&_.sidebar__menu-icon]:text-danger-soft-foreground [&_.sidebar__menu-label]:text-danger-soft-foreground"
             id="sign-out"
             textValue={t("common.signOut")}
             tooltip={collapsed ? t("common.signOut") : undefined}

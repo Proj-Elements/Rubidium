@@ -89,17 +89,17 @@ export function AgendaDetails({
       }}
     >
       <Drawer.Content placement="right">
-        <Drawer.Dialog className="rb-drawer-medium flex h-full flex-col p-0">
-          <Drawer.Header className="border-border shrink-0 flex-row items-start justify-start gap-3 border-b px-6 py-4">
+        <Drawer.Dialog className="rb-drawer-medium rb-drawer-dialog flex h-full flex-col">
+          <Drawer.Header>
             <Button
               isIconOnly
               aria-label={t("agenda.close")}
-              className="-ms-1 mt-0.5 shrink-0"
+              className="rb-drawer-close mt-0.5 shrink-0"
               size="sm"
               variant="tertiary"
               onPress={onClose}
             >
-              <Glyph name="close" size={16} />
+              <Glyph name="close" size={15} />
             </Button>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <Drawer.Heading className="text-foreground text-base font-bold">
@@ -113,7 +113,7 @@ export function AgendaDetails({
             </div>
           </Drawer.Header>
 
-          <Drawer.Body className="flex-1 overflow-y-auto px-6 py-4">
+          <Drawer.Body className="flex-1 overflow-y-auto">
             {loading ? (
               <div className="flex items-center justify-center gap-2 py-12 text-sm">
                 <Spinner size="sm" />
@@ -178,7 +178,7 @@ export function AgendaDetails({
             )}
           </Drawer.Body>
 
-          <Drawer.Footer className="border-border flex items-center justify-between gap-2 border-t px-6 py-4">
+          <Drawer.Footer className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Button
                 isDisabled={cursorHistory.length <= 1 || loading}

@@ -208,17 +208,17 @@ function DeliveryDetailsInner({
         }}
       >
         <Drawer.Content placement="right">
-          <Drawer.Dialog className="rb-drawer-medium flex h-full flex-col p-0">
-            <Drawer.Header className="border-border shrink-0 flex-row items-start justify-start gap-3 border-b px-6 py-4">
+          <Drawer.Dialog className="rb-drawer-medium rb-drawer-dialog flex h-full flex-col">
+            <Drawer.Header>
               <Button
                 isIconOnly
                 aria-label={t("delivery.closeDetails")}
-                className="-ms-1 mt-0.5 shrink-0"
+                className="rb-drawer-close mt-0.5 shrink-0"
                 size="sm"
                 variant="tertiary"
                 onPress={onClose}
               >
-                <Glyph name="close" size={16} />
+                <Glyph name="close" size={15} />
               </Button>
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -238,7 +238,7 @@ function DeliveryDetailsInner({
             </Drawer.Header>
 
             {delivery && (
-              <Drawer.Body className="flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+              <Drawer.Body className="flex flex-1 flex-col gap-5 overflow-y-auto">
                 {delivery.manualOnly && (
                   <Alert status="danger">
                     <Alert.Indicator />
@@ -502,7 +502,7 @@ function DeliveryDetailsInner({
             )}
 
             {delivery && (
-              <Drawer.Footer className="border-border flex items-center justify-between gap-2 border-t px-6 py-4">
+              <Drawer.Footer className="flex items-center justify-between gap-2">
                 {delivery.status === "pending" ? (
                   <div className="flex w-full items-center justify-between gap-2">
                     <Button

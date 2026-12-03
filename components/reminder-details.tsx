@@ -133,24 +133,24 @@ export function ReminderDetails({
         }}
       >
         <Drawer.Content placement="right">
-          <Drawer.Dialog className="rb-drawer-medium flex h-full flex-col p-0">
-            <Drawer.Header className="border-border shrink-0 flex-row items-start justify-start gap-3 border-b px-6 py-4">
+          <Drawer.Dialog className="rb-drawer-medium rb-drawer-dialog flex h-full flex-col">
+            <Drawer.Header>
               <Button
                 isIconOnly
                 aria-label={t("reminder.detail.close")}
-                className="-ms-1 mt-0.5 shrink-0"
+                className="rb-drawer-close mt-0.5 shrink-0"
                 size="sm"
                 variant="tertiary"
                 onPress={onClose}
               >
-                <Glyph name="close" size={16} />
+                <Glyph name="close" size={15} />
               </Button>
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   {task && <TaskStatusChip status={task.status} />}
                   {task && (
                     <Chip size="sm" variant="soft">
-                      {t(`preset.${task.preset}`)}
+                      <Chip.Label>{t(`preset.${task.preset}`)}</Chip.Label>
                     </Chip>
                   )}
                 </div>
@@ -161,7 +161,7 @@ export function ReminderDetails({
             </Drawer.Header>
 
             {task && (
-              <Drawer.Body className="flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+              <Drawer.Body className="flex flex-1 flex-col gap-5 overflow-y-auto">
                 {task.lastError && (
                   <Alert status="danger">
                     <Alert.Indicator />
@@ -315,7 +315,7 @@ export function ReminderDetails({
             )}
 
             {task && (
-              <Drawer.Footer className="border-border flex flex-wrap items-center justify-between gap-2 border-t px-6 py-4">
+              <Drawer.Footer className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   {task.status === "archived" ? (
                     <>

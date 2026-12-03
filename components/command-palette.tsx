@@ -189,7 +189,7 @@ export function CommandPalette({
                 </span>
                 <span className="flex items-center gap-1.5 text-xs">
                   <Kbd className="text-xs">
-                    <Kbd.Abbr keyValue="enter" />
+                    <Kbd.Content>⏎</Kbd.Content>
                   </Kbd>
                   <span className="text-muted">{tx("shell.commandSelectHint")}</span>
                 </span>

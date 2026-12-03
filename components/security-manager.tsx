@@ -483,9 +483,11 @@ export function SecurityManager({
                           size="sm"
                           variant="soft"
                         >
-                          {token.scope === "write"
-                            ? t("security.readWrite")
-                            : t("security.readOnly")}
+                          <Chip.Label>
+                            {token.scope === "write"
+                              ? t("security.readWrite")
+                              : t("security.readOnly")}
+                          </Chip.Label>
                         </Chip>
                       </div>
                       <ListView.Description>

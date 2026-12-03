@@ -24,7 +24,6 @@ import {
   toast,
 } from "@heroui/react";
 import { Segment } from "@heroui-pro/react";
-import { NumberStepper } from "@heroui-pro/react/number-stepper";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   DEFAULT_REMINDER_BODY,
@@ -395,17 +394,17 @@ function TaskEditorInner({
         }}
       >
         <Drawer.Content placement="right">
-          <Drawer.Dialog className="rb-drawer-wide flex h-full flex-col p-0">
-            <Drawer.Header className="border-border shrink-0 flex-row items-center justify-start gap-3 border-b px-6 py-4">
+          <Drawer.Dialog className="rb-drawer-wide rb-drawer-dialog flex h-full flex-col">
+            <Drawer.Header className="!items-center">
               <Button
                 isIconOnly
                 aria-label={t("reminder.closeEditor")}
-                className="-ms-1 shrink-0"
+                className="rb-drawer-close shrink-0"
                 size="sm"
                 variant="tertiary"
                 onPress={requestClose}
               >
-                <Glyph name="close" size={16} />
+                <Glyph name="close" size={15} />
               </Button>
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <span className="bg-accent-soft text-accent inline-grid size-8 shrink-0 place-items-center rounded-xl">
@@ -418,7 +417,7 @@ function TaskEditorInner({
             </Drawer.Header>
 
             <Form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
-              <Drawer.Body className="flex-1 overflow-y-auto px-6 py-5">
+              <Drawer.Body className="flex-1 overflow-y-auto">
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(17rem,0.9fr)]">
                   {/* Left: Main Configuration */}
                   <div className="flex min-w-0 flex-col gap-5">
@@ -573,8 +572,8 @@ function TaskEditorInner({
                         <div className="flex flex-col gap-1.5">
                           <Label>{t("reminder.endCondition")}</Label>
                           <Segment
+                            className="rb-segment-h9"
                             selectedKey={draft.endMode}
-                            size="sm"
                             onSelectionChange={(key) =>
                               setDraft((prev) => ({ ...prev, endMode: String(key) as EndMode }))
                             }
@@ -586,22 +585,29 @@ function TaskEditorInner({
                         </div>
 
                         {draft.endMode === "afterCount" && (
-                          <NumberStepper
-                            aria-label={t("reminder.repeatCount")}
-                            maxValue={100000}
-                            minValue={1}
-                            value={draft.repeatCount}
-                            onChange={(value: number) =>
-                              setDraft((prev) => ({ ...prev, repeatCount: Math.max(1, value) }))
-                            }
-                          >
+                          <div className="flex flex-col gap-1.5">
                             <Label>{t("reminder.repeatCount")}</Label>
-                            <NumberStepper.Group>
-                              <NumberStepper.DecrementButton />
-                              <NumberStepper.Value />
-                              <NumberStepper.IncrementButton />
-                            </NumberStepper.Group>
-                          </NumberStepper>
+                            <NumberField
+                              aria-label={t("reminder.repeatCount")}
+                              className="w-40"
+                              maxValue={100000}
+                              minValue={1}
+                              value={draft.repeatCount}
+                              variant="secondary"
+                              onChange={(value) =>
+                                setDraft((prev) => ({
+                                  ...prev,
+                                  repeatCount: Number.isFinite(value) ? Math.max(1, value) : 1,
+                                }))
+                              }
+                            >
+                              <NumberField.Group>
+                                <NumberField.DecrementButton />
+                                <NumberField.Input />
+                                <NumberField.IncrementButton />
+                              </NumberField.Group>
+                            </NumberField>
+                          </div>
                         )}
 
                         {draft.endMode === "onDate" && (
@@ -794,9 +800,11 @@ function TaskEditorInner({
                           {t("reminder.preview")}
                         </span>
                         <Chip size="sm" variant="soft">
-                          {selectedChannel
-                            ? `${selectedChannel.name} (${selectedChannel.type === "bark" ? "Bark" : "Ntfy"})`
-                            : t("reminder.detail.defaultChannel")}
+                          <Chip.Label>
+                            {selectedChannel
+                              ? `${selectedChannel.name} (${selectedChannel.type === "bark" ? "Bark" : "Ntfy"})`
+                              : t("reminder.detail.defaultChannel")}
+                          </Chip.Label>
                         </Chip>
                       </div>
 
@@ -867,7 +875,7 @@ function TaskEditorInner({
                 </div>
               </Drawer.Body>
 
-              <Drawer.Footer className="border-border flex items-center justify-end gap-2 border-t px-6 py-4">
+              <Drawer.Footer className="flex items-center justify-end gap-2">
                 <Button variant="outline" onPress={requestClose}>
                   {t("common.cancel")}
                 </Button>

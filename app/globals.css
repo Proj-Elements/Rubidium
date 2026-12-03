@@ -276,6 +276,13 @@
     height: 1.75rem;
   }
 
+  /* Floating ActionBar dark/light crisp pill contrast & centered alignment */
+  .action-bar__wrapper {
+    border-radius: 9999px;
+    padding: 0.375rem 0.625rem;
+    background: var(--overlay);
+  }
+
   /* Selected row clarity inside DataGrid and ListView */
   .list-view--primary:has(.list-view__item[data-selected="true"]) {
     background-color: var(--surface);
@@ -307,6 +314,72 @@
   .rb-drawer-medium {
     width: min(32rem, 100vw);
     max-width: min(32rem, 100vw);
+  }
+
+  /* Drawer spacing overrides: place Dialog close button cleanly without extra body gap or clipped scroll */
+  .rb-drawer-dialog {
+    padding: 0;
+  }
+
+  .rb-drawer-dialog > .drawer__header {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    padding: 1.125rem 1.5rem;
+    border-bottom: 1px solid var(--separator);
+  }
+
+  .rb-drawer-dialog > .drawer__header + .drawer__body,
+  .rb-drawer-dialog .drawer__header + form {
+    margin-top: 0;
+  }
+
+  .rb-drawer-dialog .drawer__body {
+    margin: 0;
+    padding: 1.25rem 1.5rem;
+  }
+
+  .rb-drawer-dialog .drawer__footer {
+    margin-top: 0;
+    padding: 0.875rem 1.5rem;
+    border-top: 1px solid var(--separator);
+  }
+
+  .rb-drawer-dialog .drawer__body + .drawer__footer {
+    margin-top: 0;
+  }
+
+  /* Match HeroUI's subtle 24px circular/squircle close button with 32px clean hit feel */
+  .rb-drawer-close {
+    width: 2rem;
+    height: 2rem;
+    min-width: 2rem;
+    border-radius: 9999px;
+    padding: 0;
+    background-color: var(--default);
+    color: var(--muted);
+  }
+
+  .rb-drawer-close:hover {
+    background-color: var(--default-hover);
+    color: var(--foreground);
+  }
+
+  .rb-drawer-close svg {
+    width: 0.9375rem;
+    height: 0.9375rem;
+  }
+
+  /* Ensure Chip without explicit Chip.Label still gets crisp horizontal breathing room */
+  .chip--sm {
+    padding-inline: 0.5rem;
+    padding-block: 0.125rem;
+  }
+
+  .chip--sm:has(.chip__label) {
+    padding-inline: 0.375rem;
   }
 
   /* DataGrid & ListView subtle rounding */
