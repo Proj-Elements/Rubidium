@@ -88,10 +88,20 @@ export function AgendaDetails({
         if (!open) onClose();
       }}
     >
-      <Drawer.Content className="rb-drawer-medium" placement="right">
-        <Drawer.Dialog className="flex h-full flex-col">
-          <Drawer.Header className="border-border flex items-start justify-between gap-3 border-b px-6 py-4">
-            <div className="flex min-w-0 flex-col gap-1">
+      <Drawer.Content placement="right">
+        <Drawer.Dialog className="rb-drawer-medium flex h-full flex-col p-0">
+          <Drawer.Header className="border-border shrink-0 flex-row items-start justify-start gap-3 border-b px-6 py-4">
+            <Button
+              isIconOnly
+              aria-label={t("agenda.close")}
+              className="-ms-1 mt-0.5 shrink-0"
+              size="sm"
+              variant="tertiary"
+              onPress={onClose}
+            >
+              <Glyph name="close" size={16} />
+            </Button>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
               <Drawer.Heading className="text-foreground text-base font-bold">
                 {selectedDate ? t("agenda.dayTitle", { date: selectedDate }) : t("agenda.weekTitle")}
               </Drawer.Heading>
@@ -101,15 +111,6 @@ export function AgendaDetails({
                   : t("overview.timeZone", { zone: displayTimeZone })}
               </span>
             </div>
-            <Button
-              isIconOnly
-              aria-label={t("agenda.close")}
-              size="sm"
-              variant="ghost"
-              onPress={onClose}
-            >
-              <Glyph name="close" size={16} />
-            </Button>
           </Drawer.Header>
 
           <Drawer.Body className="flex-1 overflow-y-auto px-6 py-4">

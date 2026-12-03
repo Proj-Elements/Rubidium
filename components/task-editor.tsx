@@ -394,10 +394,20 @@ function TaskEditorInner({
           if (!open) requestClose();
         }}
       >
-        <Drawer.Content className="rb-drawer-wide" placement="right">
-          <Drawer.Dialog className="flex h-full flex-col">
-            <Drawer.Header className="border-border flex items-center justify-between border-b px-6 py-4">
-              <div className="flex min-w-0 items-center gap-2.5">
+        <Drawer.Content placement="right">
+          <Drawer.Dialog className="rb-drawer-wide flex h-full flex-col p-0">
+            <Drawer.Header className="border-border shrink-0 flex-row items-center justify-start gap-3 border-b px-6 py-4">
+              <Button
+                isIconOnly
+                aria-label={t("reminder.closeEditor")}
+                className="-ms-1 shrink-0"
+                size="sm"
+                variant="tertiary"
+                onPress={requestClose}
+              >
+                <Glyph name="close" size={16} />
+              </Button>
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <span className="bg-accent-soft text-accent inline-grid size-8 shrink-0 place-items-center rounded-xl">
                   <Glyph name={editingTask ? "edit" : "plus"} size={16} />
                 </span>
@@ -405,15 +415,6 @@ function TaskEditorInner({
                   {drawerHeading}
                 </Drawer.Heading>
               </div>
-              <Button
-                isIconOnly
-                aria-label={t("reminder.closeEditor")}
-                size="sm"
-                variant="ghost"
-                onPress={requestClose}
-              >
-                <Glyph name="close" size={16} />
-              </Button>
             </Drawer.Header>
 
             <Form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>

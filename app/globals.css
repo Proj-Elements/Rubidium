@@ -298,15 +298,15 @@
     overscroll-behavior: contain;
   }
 
-  /* Drawer sizing for detail & creation sheets */
+  /* Right-docked drawer panels: keep full viewport positioning on Drawer.Content, apply width on Drawer.Dialog */
   .rb-drawer-wide {
-    width: min(52rem, calc(100vw - 1rem));
-    max-width: none;
+    width: min(52rem, 100vw);
+    max-width: min(52rem, 100vw);
   }
 
   .rb-drawer-medium {
-    width: min(32rem, calc(100vw - 1rem));
-    max-width: none;
+    width: min(32rem, 100vw);
+    max-width: min(32rem, 100vw);
   }
 
   /* DataGrid & ListView subtle rounding */

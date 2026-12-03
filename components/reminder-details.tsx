@@ -132,10 +132,20 @@ export function ReminderDetails({
           if (!open) onClose();
         }}
       >
-        <Drawer.Content className="rb-drawer-medium" placement="right">
-          <Drawer.Dialog className="flex h-full flex-col">
-            <Drawer.Header className="border-border flex items-start justify-between gap-3 border-b px-6 py-4">
-              <div className="flex min-w-0 flex-col gap-1.5">
+        <Drawer.Content placement="right">
+          <Drawer.Dialog className="rb-drawer-medium flex h-full flex-col p-0">
+            <Drawer.Header className="border-border shrink-0 flex-row items-start justify-start gap-3 border-b px-6 py-4">
+              <Button
+                isIconOnly
+                aria-label={t("reminder.detail.close")}
+                className="-ms-1 mt-0.5 shrink-0"
+                size="sm"
+                variant="tertiary"
+                onPress={onClose}
+              >
+                <Glyph name="close" size={16} />
+              </Button>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   {task && <TaskStatusChip status={task.status} />}
                   {task && (
@@ -144,19 +154,10 @@ export function ReminderDetails({
                     </Chip>
                   )}
                 </div>
-                <Drawer.Heading className="text-foreground text-lg font-bold leading-snug">
+                <Drawer.Heading className="text-foreground text-lg font-bold leading-snug break-words">
                   {task?.name}
                 </Drawer.Heading>
               </div>
-              <Button
-                isIconOnly
-                aria-label={t("reminder.detail.close")}
-                size="sm"
-                variant="ghost"
-                onPress={onClose}
-              >
-                <Glyph name="close" size={16} />
-              </Button>
             </Drawer.Header>
 
             {task && (

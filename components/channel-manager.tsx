@@ -333,21 +333,22 @@ export function ChannelManager() {
           if (!open) requestCloseEditor();
         }}
       >
-        <Drawer.Content className="rb-drawer-medium" placement="right">
-          <Drawer.Dialog className="flex h-full flex-col">
-            <Drawer.Header className="border-border flex items-center justify-between border-b px-6 py-4">
-              <Drawer.Heading className="text-base font-bold">
-                {editingChannel ? t("channel.edit") : t("channel.add")}
-              </Drawer.Heading>
+        <Drawer.Content placement="right">
+          <Drawer.Dialog className="rb-drawer-medium flex h-full flex-col p-0">
+            <Drawer.Header className="border-border shrink-0 flex-row items-center justify-start gap-3 border-b px-6 py-4">
               <Button
                 isIconOnly
                 aria-label={t("channel.closeEditor")}
+                className="-ms-1 shrink-0"
                 size="sm"
-                variant="ghost"
+                variant="tertiary"
                 onPress={requestCloseEditor}
               >
                 <Glyph name="close" size={16} />
               </Button>
+              <Drawer.Heading className="text-base font-bold">
+                {editingChannel ? t("channel.edit") : t("channel.add")}
+              </Drawer.Heading>
             </Drawer.Header>
 
             <Form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSave}>
