@@ -315,7 +315,7 @@ function SettingsPageInner() {
                     <div>
                       <Button
                         isPending={savingPreferences}
-                        size="sm"
+                        size="md"
                         type="submit"
                         variant="primary"
                       >

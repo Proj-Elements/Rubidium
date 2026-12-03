@@ -96,7 +96,7 @@ export function TimeZonePicker({
           aria-label={label ?? t("timezone.label")}
           isDisabled={isDisabled}
           variant={variant === "secondary" ? "secondary" : "outline"}
-          className="h-10 w-full justify-between px-3 font-normal"
+          className="h-9 w-full justify-between px-3 font-normal"
         >
           <span className="flex min-w-0 items-center gap-2">
             <Glyph name="globe" size={15} className="text-muted" />
