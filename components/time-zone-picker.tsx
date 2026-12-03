@@ -135,9 +135,11 @@ export function TimeZonePicker({
                   aria-label={t("timezone.label")}
                   selectedKeys={new Set([value])}
                   selectionMode="single"
-                  onAction={(key) => {
-                    const next = String(key);
-                    onChange(next);
+                  onSelectionChange={(keys) => {
+                    if (keys === "all") return;
+                    const next = Array.from(keys)[0];
+                    if (!next) return;
+                    onChange(String(next));
                     setIsOpen(false);
                     setQuery("");
                   }}

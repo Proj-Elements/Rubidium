@@ -200,6 +200,13 @@
     border-radius: 1rem;
   }
 
+  @media (pointer: coarse), (height <= 32rem) {
+    .rb-navbar .button,
+    .rb-sidebar .sidebar__menu-item-content {
+      min-height: 2.75rem;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

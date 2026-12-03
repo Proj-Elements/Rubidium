@@ -19,7 +19,7 @@ import {
 } from "@heroui/react";
 import { ActionBar, DataGrid, EmptyState, ListView, Segment } from "@heroui-pro/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "@/components/icons";
 import { useTranslations } from "@/components/locale-provider";
 import { PaginationBar } from "@/components/pagination-bar";
@@ -51,6 +51,7 @@ function TasksPageInner() {
   );
   const [searchInput, setSearchInput] = useState(initialQ);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQ);
+  const queryResetMounted = useRef(false);
   const [selectionState, setSelectionState] = useState<{ scope: string; keys: Selection }>({
     scope: "",
     keys: new Set(),
@@ -66,6 +67,10 @@ function TasksPageInner() {
   >(null);
 
   useEffect(() => {
+    if (!queryResetMounted.current) {
+      queryResetMounted.current = true;
+      return;
+    }
     const timer = setTimeout(() => {
       setDebouncedQuery(searchInput.trim());
       setPage(1);

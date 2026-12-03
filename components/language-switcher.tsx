@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Dropdown, Label, Tooltip } from "@heroui/react";
+import { Button, Dropdown, Label } from "@heroui/react";
 import type { Locale } from "@/lib/i18n";
 import { Glyph } from "./icons";
 import { useTranslations } from "./locale-provider";
@@ -17,19 +17,16 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
 
   return (
     <Dropdown>
-      <Tooltip>
-        <Button
-          aria-label={t("language.select")}
-          isIconOnly={compact}
-          size="sm"
-          variant="ghost"
-          className={compact ? "size-9" : "justify-start gap-2"}
-        >
-          <Glyph name="languages" size={16} />
-          {!compact && <span className="text-xs font-medium">{currentLabel}</span>}
-        </Button>
-        <Tooltip.Content>{t("language.select")}</Tooltip.Content>
-      </Tooltip>
+      <Button
+        aria-label={t("language.select")}
+        isIconOnly={compact}
+        size="sm"
+        variant="ghost"
+        className={compact ? "size-9" : "justify-start gap-2"}
+      >
+        <Glyph name="languages" size={16} />
+        {!compact && <span className="text-xs font-medium">{currentLabel}</span>}
+      </Button>
       <Dropdown.Popover className="min-w-[168px]" placement="top start">
         <Dropdown.Menu
           aria-label={t("language.select")}

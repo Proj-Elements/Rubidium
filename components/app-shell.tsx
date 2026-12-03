@@ -206,8 +206,8 @@ export function AppShell({
                   <Tooltip.Content>{isSyncing ? t("common.syncing") : t("nav.refresh")}</Tooltip.Content>
                 </Tooltip>
 
-                <Button size="sm" variant="primary" onPress={onNewReminder}>
-                  <Glyph name="plus" size={15} />
+                <Button variant="primary" onPress={onNewReminder}>
+                  <Glyph name="plus" size={16} />
                   <span>{t("nav.newReminder")}</span>
                 </Button>
               </Navbar.Content>

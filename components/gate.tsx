@@ -123,11 +123,9 @@ export function Gate({
             <span className="text-accent text-xs font-semibold tracking-wide">
               {tx("gate.eyebrow")}
             </span>
-            <Card.Title className="text-foreground text-xl font-bold tracking-tight">
-              <h1 className="text-xl font-bold tracking-tight">
-                {isSetup ? t("gate.createPassword") : t("gate.signIn")}
-              </h1>
-            </Card.Title>
+            <h1 className="text-foreground text-xl font-bold tracking-tight">
+              {isSetup ? t("gate.createPassword") : t("gate.signIn")}
+            </h1>
             <Card.Description className="text-muted text-sm leading-relaxed">
               {isSetup ? tx("gate.setupSubtitle") : tx("gate.loginSubtitle")}
             </Card.Description>
@@ -226,6 +224,7 @@ export function Gate({
                 <Button
                   className="mt-2"
                   fullWidth
+                  isDisabled={isSetup && (Boolean(passwordIssue) || mismatch)}
                   isPending={submitting}
                   type="submit"
                   variant="primary"

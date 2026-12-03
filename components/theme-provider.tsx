@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Dropdown, Label, Tooltip } from "@heroui/react";
+import { Button, Dropdown, Label } from "@heroui/react";
 import {
   createContext,
   useCallback,
@@ -92,19 +92,16 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
 
   return (
     <Dropdown>
-      <Tooltip>
-        <Button
-          aria-label={`${tx("shell.themeLabel")}: ${label}`}
-          isIconOnly={compact}
-          size="sm"
-          variant="ghost"
-          className={compact ? "size-9" : "justify-start gap-2"}
-        >
-          <Glyph name={iconName} size={16} />
-          {!compact && <span className="text-xs font-medium">{label}</span>}
-        </Button>
-        <Tooltip.Content>{`${tx("shell.themeLabel")}: ${label}`}</Tooltip.Content>
-      </Tooltip>
+      <Button
+        aria-label={`${tx("shell.themeLabel")}: ${label}`}
+        isIconOnly={compact}
+        size="sm"
+        variant="ghost"
+        className={compact ? "size-9" : "justify-start gap-2"}
+      >
+        <Glyph name={iconName} size={16} />
+        {!compact && <span className="text-xs font-medium">{label}</span>}
+      </Button>
       <Dropdown.Popover className="min-w-[160px]" placement="top start">
         <Dropdown.Menu
           aria-label={tx("shell.themeLabel")}

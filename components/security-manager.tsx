@@ -283,7 +283,13 @@ export function SecurityManager({
             </TextField>
 
             <div className="pt-1">
-              <Button isPending={savingPassword} size="sm" type="submit" variant="primary">
+              <Button
+                isDisabled={Boolean(newPasswordIssue) || passwordMismatch}
+                isPending={savingPassword}
+                size="sm"
+                type="submit"
+                variant="primary"
+              >
                 {t("security.changePassword")}
               </Button>
             </div>

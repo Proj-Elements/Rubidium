@@ -44,7 +44,7 @@ export default function OverviewPage() {
   const router = useRouter();
   const { locale, t, tx } = useTranslations();
   const { guardNavigation } = useNavigationGuard();
-  const { openEditReminder, openNewReminder, openReminderDetails } = useWorkspace();
+  const { openEditReminder, openReminderDetails } = useWorkspace();
   const nowMs = useNow(15_000);
 
   const { data, error, isLoading, refresh } = useResource<Dashboard>("/api/overview", 5000, true);
@@ -280,12 +280,6 @@ export default function OverviewPage() {
                   <EmptyState.Title>{t("overview.noNextReminder")}</EmptyState.Title>
                   <EmptyState.Description>{tx("overview.subtitle")}</EmptyState.Description>
                 </EmptyState.Header>
-                <EmptyState.Content>
-                  <Button size="sm" variant="primary" onPress={openNewReminder}>
-                    <Glyph name="plus" size={14} />
-                    {t("nav.newReminder")}
-                  </Button>
-                </EmptyState.Content>
               </EmptyState>
             )}
           </Card>

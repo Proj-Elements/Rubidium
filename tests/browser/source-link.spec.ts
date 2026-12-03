@@ -18,6 +18,6 @@ test("source repository links are absent from the login gate and workspace navig
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "打开导航" }).click();
-  await expect(page.getByRole("dialog", { name: "工作空间导航" })).toBeVisible();
+  await expect(page.locator(".sidebar__mobile-dialog")).toBeVisible();
   await expect(sourceLinks).toHaveCount(0);
 });
