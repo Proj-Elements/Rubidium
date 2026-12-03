@@ -1,122 +1,447 @@
 "use client";
 
-import { Button, Modal } from "@heroui/react";
-import type { ReactNode } from "react";
-import { useTranslations } from "@/components/locale-provider";
-import { Glyph } from "@/components/icons";
-import { TaskBadge } from "@/components/primitives";
-import { useResource } from "@/components/use-resource";
-import { localeTags, presetMessageKeys } from "@/lib/i18n";
-import type { Channel, Task } from "@/lib/types";
+import { Alert, AlertDialog, Button, Chip, Drawer, Surface, toast } from "@heroui/react";
+import { useEffect, useState } from "react";
+import { SCHEDULE_TIME_ZONE, type Channel, type Task } from "@/lib/types";
+import { api, errorMessage, formatTime } from "@/lib/ui";
+import { Glyph } from "./icons";
+import { useTranslations } from "./locale-provider";
+import { TaskStatusChip } from "./status-chip";
 
-export function ReminderDetails({ task, onClose, onEdit }: { task: Task; onClose: () => void; onEdit: () => void }) {
-  const { t, locale } = useTranslations();
-  const { data: channelData } = useResource<{ channels: Channel[] }>("/api/channels", 0);
-  const channel = channelData?.channels.find((item) => item.id === task.deviceId);
-  const formatTimestamp = (value: string | null) => {
-    if (!value) return t("reminder.detail.noValue");
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) return value;
-    return new Intl.DateTimeFormat(localeTags[locale], { timeZone: task.timeZone, dateStyle: "medium", timeStyle: "short" }).format(date);
-  };
-  const formatDate = (value: string | null) => {
-    if (!value) return t("reminder.detail.noEndDate");
-    const date = new Date(`${value}T12:00:00Z`);
-    if (!Number.isFinite(date.getTime())) return value;
-    return new Intl.DateTimeFormat(localeTags[locale], { timeZone: "UTC", dateStyle: "long" }).format(date);
-  };
-  const noValue = t("reminder.detail.noValue");
-  return <Modal.Backdrop isOpen isDismissable onOpenChange={(open) => { if (!open) onClose(); }}>
-    <Modal.Container size="lg" placement="center" scroll="inside">
-      <Modal.Dialog className="reminder-detail-dialog flex max-h-[min(90dvh,52rem)] min-w-0 flex-col p-0">
-        <Modal.Header className="shrink-0 flex-row items-start justify-between gap-3 px-5 pt-5 sm:px-6">
-          <div className="min-w-0 space-y-2">
-            <Modal.Heading>{t("overview.reminderDetails")}</Modal.Heading>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="min-w-0 break-words text-lg font-semibold">{task.name}</h2>
-              <TaskBadge task={task} />
-            </div>
-          </div>
-          <Button isIconOnly variant="ghost" aria-label={t("reminder.detail.close")} className="size-11 shrink-0" onPress={onClose}><Glyph name="close" /></Button>
-        </Modal.Header>
-        <Modal.Body className="grid min-h-0 content-start gap-5 px-5 py-4 sm:px-6">
-          <section className="grid min-w-0 gap-2" aria-labelledby="reminder-detail-description">
-            <h3 id="reminder-detail-description" className="font-semibold">{t("reminder.detail.description")}</h3>
-            <p className="min-w-0 whitespace-pre-wrap break-words rounded-lg bg-surface-secondary p-3 text-sm leading-relaxed">{task.description || t("reminder.detail.defaultContent")}</p>
-          </section>
-
-          <section className="grid min-w-0 gap-2" aria-labelledby="reminder-detail-schedule">
-            <h3 id="reminder-detail-schedule" className="font-semibold">{t("reminder.detail.schedule")}</h3>
-            <dl className="grid min-w-0 gap-2 sm:grid-cols-2">
-              <Detail label={t("reminder.detail.status")}><TaskBadge task={task} /></Detail>
-              <Detail label={t("reminder.detail.startsAt")}>{formatTimestamp(task.startsAt)}</Detail>
-              <Detail label={t("reminder.detail.nextRunAt")}>{formatTimestamp(task.nextRunAt)}</Detail>
-              <Detail label={t("reminder.detail.lastRunAt")}>{formatTimestamp(task.lastRunAt)}</Detail>
-              <Detail label={t("reminder.detail.recurrence")}>{t(presetMessageKeys[task.preset])}</Detail>
-              <Detail label={t("reminder.detail.cron")}><code className="break-all">{task.cron}</code></Detail>
-              <Detail label={t("reminder.detail.timeZone")}>{task.timeZone}</Detail>
-              <Detail label={t("reminder.detail.repeatCount")}>{task.repeatCount === null ? t("reminder.detail.unlimited") : task.repeatCount}</Detail>
-              <Detail label={t("reminder.detail.endDate")}>{formatDate(task.endDate)}</Detail>
-              <Detail label={t("reminder.detail.maxLateness")}>{task.maxLatenessMinutes === null ? t("reminder.detail.unlimited") : `${task.maxLatenessMinutes} min`}</Detail>
-              <Detail label={t("reminder.detail.pausedAt")}>{formatTimestamp(task.pausedAt)}</Detail>
-              <Detail label={t("reminder.detail.skipDates")}><DateList items={task.skipDates} empty={noValue} /></Detail>
-              <Detail label={t("reminder.detail.includeDates")}><DateList items={task.includeDates} empty={noValue} /></Detail>
-            </dl>
-          </section>
-
-          <section className="grid min-w-0 gap-2" aria-labelledby="reminder-detail-notifications">
-            <h3 id="reminder-detail-notifications" className="font-semibold">{t("reminder.detail.notifications")}</h3>
-            <dl className="grid min-w-0 gap-2 sm:grid-cols-2">
-              <Detail label={t("reminder.detail.channel")}>
-                {channel?.name ?? (task.deviceId === "default" ? t("reminder.detail.defaultChannel") : task.deviceId)}
-              </Detail>
-              <Detail label={t("reminder.detail.channelType")}>{channel?.type ?? noValue}</Detail>
-              {channel && <Detail label={t("reminder.detail.endpoint")}><span className="break-all">{channel.endpoint}</span></Detail>}
-              {channel?.topic && <Detail label={t("reminder.detail.topic")}>{channel.topic}</Detail>}
-              <Detail label={t("reminder.detail.sound")}>{task.notification.sound || noValue}</Detail>
-              <Detail label={t("reminder.detail.group")}>{task.notification.group || noValue}</Detail>
-              <Detail label={t("reminder.detail.icon")} className="sm:col-span-2">
-                {task.notification.icon ? <a className="break-all text-link underline" href={task.notification.icon} target="_blank" rel="noreferrer">{task.notification.icon}</a> : noValue}
-              </Detail>
-            </dl>
-          </section>
-
-          <section className="grid min-w-0 gap-2" aria-labelledby="reminder-detail-delivery">
-            <h3 id="reminder-detail-delivery" className="font-semibold">{t("reminder.detail.delivery")}</h3>
-            <dl className="grid min-w-0 gap-2 sm:grid-cols-3">
-              <Detail label={t("reminder.detail.sentCount")}>{task.sentCount}</Detail>
-              <Detail label={t("reminder.detail.queuedCount")}>{task.queuedCount}</Detail>
-              <Detail label={t("reminder.detail.pendingCount")}>{task.pendingCount}</Detail>
-              {task.lastError && <Detail label={t("reminder.detail.lastError")} className="sm:col-span-3"><span className="break-words text-warning-soft-foreground">{task.lastError}</span></Detail>}
-            </dl>
-          </section>
-
-          <section className="grid min-w-0 gap-2" aria-labelledby="reminder-detail-metadata">
-            <h3 id="reminder-detail-metadata" className="font-semibold">{t("reminder.detail.metadata")}</h3>
-            <dl className="grid min-w-0 gap-2 sm:grid-cols-2">
-              <Detail label={t("reminder.detail.id")}><code className="break-all">{task.id}</code></Detail>
-              <Detail label={t("reminder.detail.revision")}>{task.revision}</Detail>
-              <Detail label={t("reminder.detail.createdAt")}>{formatTimestamp(task.createdAt)}</Detail>
-              <Detail label={t("reminder.detail.updatedAt")}>{formatTimestamp(task.updatedAt)}</Detail>
-            </dl>
-          </section>
-        </Modal.Body>
-        <Modal.Footer className="shrink-0 flex-wrap justify-end gap-2 px-5 pb-5 sm:px-6">
-          <Button variant="outline" className="min-h-11" onPress={onClose}>{t("common.close")}</Button>
-          <Button className="min-h-11" onPress={onEdit}>{t("reminder.detail.edit")}</Button>
-        </Modal.Footer>
-      </Modal.Dialog>
-    </Modal.Container>
-  </Modal.Backdrop>;
+function DetailRow({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-2 text-sm">
+      <span className="text-muted shrink-0">{label}</span>
+      <span
+        className={`text-foreground min-w-0 text-end break-words ${
+          mono ? "font-mono text-xs" : "font-medium"
+        }`.trim()}
+      >
+        {value}
+      </span>
+    </div>
+  );
 }
 
-function Detail({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
-  return <div className={`min-w-0 rounded-lg bg-surface-secondary p-3 ${className}`}>
-    <dt className="text-xs text-muted">{label}</dt>
-    <dd className="mt-1 min-w-0 break-words text-sm leading-relaxed">{children}</dd>
-  </div>;
-}
+export function ReminderDetails({
+  task,
+  displayTimeZone = SCHEDULE_TIME_ZONE,
+  onClose,
+  onEdit,
+  onDuplicate,
+  onChanged,
+}: {
+  task: Task | null;
+  displayTimeZone?: string;
+  onClose: () => void;
+  onEdit: (task: Task) => void;
+  onDuplicate: (task: Task) => void;
+  onChanged: () => void;
+}) {
+  const { locale, t } = useTranslations();
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [confirmKind, setConfirmKind] = useState<"archive" | "delete" | null>(null);
 
-function DateList({ items, empty }: { items: string[]; empty: string }) {
-  return <div className="max-h-32 overflow-y-auto break-words">{items.length ? items.join(" · ") : empty}</div>;
+  useEffect(() => {
+    if (!task) return;
+    let cancelled = false;
+    api<{ channels: Channel[] }>("/api/channels")
+      .then((res) => {
+        if (!cancelled) setChannels(res.channels);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [task]);
+
+  const channel = task
+    ? task.deviceId === "default"
+      ? channels.find((c) => c.isDefault) ?? channels[0]
+      : channels.find((c) => c.id === task.deviceId) ?? channels[0]
+    : undefined;
+
+  async function toggleStatus(nextStatus: "active" | "paused") {
+    if (!task) return;
+    setBusyAction(nextStatus);
+    try {
+      await api<{ task: Task }>(`/api/tasks/${encodeURIComponent(task.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: nextStatus, revision: task.revision }),
+      });
+      toast.success(
+        nextStatus === "paused"
+          ? t("taskStatus.pausedToast")
+          : task.status === "archived"
+            ? t("taskStatus.restored")
+            : t("taskStatus.resumedToast"),
+      );
+      onChanged();
+      onClose();
+    } catch (err) {
+      toast.danger(errorMessage(err, locale));
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleArchive() {
+    if (!task) return;
+    setBusyAction("archive");
+    try {
+      await api<{ archived: boolean }>(`/api/tasks/${encodeURIComponent(task.id)}`, {
+        method: "DELETE",
+        headers: { "if-match": String(task.revision) },
+      });
+      toast.success(t("taskStatus.archivedToast"));
+      setConfirmKind(null);
+      onChanged();
+      onClose();
+    } catch (err) {
+      toast.danger(errorMessage(err, locale));
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handlePermanentDelete() {
+    if (!task) return;
+    setBusyAction("delete");
+    try {
+      await api<{ deleted: boolean }>(`/api/tasks/${encodeURIComponent(task.id)}?permanent=1`, {
+        method: "DELETE",
+        headers: { "if-match": String(task.revision) },
+      });
+      toast.success(t("taskStatus.deleted"));
+      setConfirmKind(null);
+      onChanged();
+      onClose();
+    } catch (err) {
+      toast.danger(errorMessage(err, locale));
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  return (
+    <>
+      <Drawer.Backdrop
+        isOpen={task !== null}
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <Drawer.Content className="rb-drawer-medium" placement="right">
+          <Drawer.Dialog className="flex h-full flex-col">
+            <Drawer.Header className="border-border flex items-start justify-between gap-3 border-b px-6 py-4">
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {task && <TaskStatusChip status={task.status} />}
+                  {task && (
+                    <Chip size="sm" variant="soft">
+                      {t(`preset.${task.preset}`)}
+                    </Chip>
+                  )}
+                </div>
+                <Drawer.Heading className="text-foreground text-lg font-bold leading-snug">
+                  {task?.name}
+                </Drawer.Heading>
+              </div>
+              <Button
+                isIconOnly
+                aria-label={t("reminder.detail.close")}
+                size="sm"
+                variant="ghost"
+                onPress={onClose}
+              >
+                <Glyph name="close" size={16} />
+              </Button>
+            </Drawer.Header>
+
+            {task && (
+              <Drawer.Body className="flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+                {task.lastError && (
+                  <Alert status="danger">
+                    <Alert.Indicator />
+                    <Alert.Content>
+                      <Alert.Title>{t("reminder.detail.lastError")}</Alert.Title>
+                      <Alert.Description>{task.lastError}</Alert.Description>
+                    </Alert.Content>
+                  </Alert>
+                )}
+
+                {/* Delivery counters strip */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  <Surface className="rounded-xl p-3" variant="secondary">
+                    <div className="text-muted text-xs">{t("reminder.detail.sentCount")}</div>
+                    <div className="text-foreground mt-1 text-lg font-bold tabular-nums">
+                      {task.sentCount}
+                    </div>
+                  </Surface>
+                  <Surface className="rounded-xl p-3" variant="secondary">
+                    <div className="text-muted text-xs">{t("reminder.detail.queuedCount")}</div>
+                    <div className="text-foreground mt-1 text-lg font-bold tabular-nums">
+                      {task.queuedCount}
+                    </div>
+                  </Surface>
+                  <Surface className="rounded-xl p-3" variant="secondary">
+                    <div className="text-muted text-xs">{t("reminder.detail.pendingCount")}</div>
+                    <div className="text-foreground mt-1 text-lg font-bold tabular-nums">
+                      {task.pendingCount}
+                    </div>
+                  </Surface>
+                </div>
+
+                {/* Body */}
+                <Surface className="rounded-2xl p-4" variant="secondary">
+                  <div className="text-muted mb-1.5 text-xs font-medium">
+                    {t("reminder.detail.description")}
+                  </div>
+                  <p className="text-foreground text-sm leading-relaxed whitespace-pre-wrap">
+                    {task.description || t("reminder.detail.defaultContent")}
+                  </p>
+                </Surface>
+
+                {/* Schedule Section */}
+                <div>
+                  <h3 className="text-foreground mb-1 text-sm font-semibold">
+                    {t("reminder.detail.schedule")}
+                  </h3>
+                  <div className="divide-separator divide-y">
+                    <DetailRow
+                      label={t("reminder.detail.startsAt")}
+                      value={formatTime(task.startsAt, { timeZone: displayTimeZone }, locale)}
+                    />
+                    <DetailRow
+                      label={t("reminder.detail.nextRunAt")}
+                      value={
+                        task.nextRunAt
+                          ? formatTime(task.nextRunAt, { timeZone: displayTimeZone }, locale)
+                          : t("common.noSchedule")
+                      }
+                    />
+                    <DetailRow
+                      label={t("reminder.detail.lastRunAt")}
+                      value={
+                        task.lastRunAt
+                          ? formatTime(task.lastRunAt, { timeZone: displayTimeZone }, locale)
+                          : t("reminder.detail.noValue")
+                      }
+                    />
+                    <DetailRow label={t("reminder.detail.cron")} mono value={task.cron} />
+                    <DetailRow label={t("reminder.detail.timeZone")} value={task.timeZone} />
+                    <DetailRow
+                      label={t("reminder.detail.repeatCount")}
+                      value={
+                        task.repeatCount !== null
+                          ? String(task.repeatCount)
+                          : t("reminder.detail.unlimited")
+                      }
+                    />
+                    <DetailRow
+                      label={t("reminder.detail.endDate")}
+                      value={task.endDate ?? t("reminder.detail.noEndDate")}
+                    />
+                    {task.maxLatenessMinutes !== null && (
+                      <DetailRow
+                        label={t("reminder.detail.maxLateness")}
+                        value={`${task.maxLatenessMinutes} min`}
+                      />
+                    )}
+                    {task.skipDates.length > 0 && (
+                      <DetailRow
+                        label={t("reminder.detail.skipDates")}
+                        value={task.skipDates.join(", ")}
+                      />
+                    )}
+                    {task.includeDates.length > 0 && (
+                      <DetailRow
+                        label={t("reminder.detail.includeDates")}
+                        value={task.includeDates.join(", ")}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Notifications Section */}
+                <div>
+                  <h3 className="text-foreground mb-1 text-sm font-semibold">
+                    {t("reminder.detail.notifications")}
+                  </h3>
+                  <div className="divide-separator divide-y">
+                    <DetailRow
+                      label={t("reminder.detail.channel")}
+                      value={channel ? channel.name : t("reminder.detail.defaultChannel")}
+                    />
+                    {channel && (
+                      <DetailRow
+                        label={t("reminder.detail.channelType")}
+                        value={channel.type === "bark" ? "Bark" : "Ntfy"}
+                      />
+                    )}
+                    {task.notification?.group && (
+                      <DetailRow label={t("reminder.detail.group")} value={task.notification.group} />
+                    )}
+                    {task.notification?.sound && (
+                      <DetailRow label={t("reminder.detail.sound")} value={task.notification.sound} />
+                    )}
+                    {task.notification?.icon && (
+                      <DetailRow label={t("reminder.detail.icon")} mono value={task.notification.icon} />
+                    )}
+                  </div>
+                </div>
+
+                {/* Metadata Section */}
+                <div>
+                  <h3 className="text-foreground mb-1 text-sm font-semibold">
+                    {t("reminder.detail.metadata")}
+                  </h3>
+                  <div className="divide-separator divide-y">
+                    <DetailRow label={t("reminder.detail.id")} mono value={task.id} />
+                    <DetailRow label={t("reminder.detail.revision")} value={String(task.revision)} />
+                    <DetailRow
+                      label={t("reminder.detail.createdAt")}
+                      value={formatTime(task.createdAt, { timeZone: displayTimeZone }, locale)}
+                    />
+                    <DetailRow
+                      label={t("reminder.detail.updatedAt")}
+                      value={formatTime(task.updatedAt, { timeZone: displayTimeZone }, locale)}
+                    />
+                  </div>
+                </div>
+              </Drawer.Body>
+            )}
+
+            {task && (
+              <Drawer.Footer className="border-border flex flex-wrap items-center justify-between gap-2 border-t px-6 py-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  {task.status === "archived" ? (
+                    <>
+                      <Button
+                        isPending={busyAction === "active"}
+                        size="sm"
+                        variant="outline"
+                        onPress={() => toggleStatus("active")}
+                      >
+                        <Glyph name="play" size={14} />
+                        {t("taskStatus.restore")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger-soft"
+                        onPress={() => setConfirmKind("delete")}
+                      >
+                        <Glyph name="trash" size={14} />
+                        {t("taskStatus.delete")}
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      {task.status === "active" && (
+                        <Button
+                          isPending={busyAction === "paused"}
+                          size="sm"
+                          variant="outline"
+                          onPress={() => toggleStatus("paused")}
+                        >
+                          <Glyph name="pause" size={14} />
+                          {t("taskStatus.pause")}
+                        </Button>
+                      )}
+                      {task.status === "paused" && (
+                        <Button
+                          isPending={busyAction === "active"}
+                          size="sm"
+                          variant="outline"
+                          onPress={() => toggleStatus("active")}
+                        >
+                          <Glyph name="play" size={14} />
+                          {t("taskStatus.resume")}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="danger-soft"
+                        onPress={() => setConfirmKind("archive")}
+                      >
+                        <Glyph name="archive" size={14} />
+                        {t("taskStatus.archive")}
+                      </Button>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onPress={() => {
+                      onClose();
+                      onDuplicate(task);
+                    }}
+                  >
+                    <Glyph name="copy" size={14} />
+                    {t("reminder.duplicate")}
+                  </Button>
+                  {task.status !== "archived" && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onPress={() => {
+                        onClose();
+                        onEdit(task);
+                      }}
+                    >
+                      <Glyph name="edit" size={14} />
+                      {t("reminder.detail.edit")}
+                    </Button>
+                  )}
+                </div>
+              </Drawer.Footer>
+            )}
+          </Drawer.Dialog>
+        </Drawer.Content>
+      </Drawer.Backdrop>
+
+      <AlertDialog.Backdrop
+        isOpen={confirmKind !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmKind(null);
+        }}
+      >
+        <AlertDialog.Container size="sm">
+          <AlertDialog.Dialog>
+            <AlertDialog.Header>
+              <AlertDialog.Icon status={confirmKind === "delete" ? "danger" : "warning"} />
+              <AlertDialog.Heading>
+                {confirmKind === "delete"
+                  ? t("taskStatus.deleteTitle", { name: task?.name ?? "" })
+                  : t("taskStatus.archiveTitle", { name: task?.name ?? "" })}
+              </AlertDialog.Heading>
+            </AlertDialog.Header>
+            <AlertDialog.Body>
+              <p className="text-muted text-sm leading-relaxed">
+                {confirmKind === "delete"
+                  ? t("taskStatus.deleteDescription")
+                  : t("taskStatus.archiveDescription")}
+              </p>
+            </AlertDialog.Body>
+            <AlertDialog.Footer>
+              <Button variant="outline" onPress={() => setConfirmKind(null)}>
+                {t("common.cancel")}
+              </Button>
+              <Button
+                isPending={busyAction !== null}
+                variant={confirmKind === "delete" ? "danger" : "primary"}
+                onPress={confirmKind === "delete" ? handlePermanentDelete : handleArchive}
+              >
+                {confirmKind === "delete" ? t("taskStatus.delete") : t("taskStatus.archiveConfirm")}
+              </Button>
+            </AlertDialog.Footer>
+          </AlertDialog.Dialog>
+        </AlertDialog.Container>
+      </AlertDialog.Backdrop>
+    </>
+  );
 }

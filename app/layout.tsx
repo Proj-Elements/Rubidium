@@ -18,5 +18,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   await connection();
   const locale = await getRequestLocale();
-  return <html lang={localeTags[locale]} data-theme="system"><body className="bg-background text-foreground"><Workspace initialLocale={locale}>{children}</Workspace></body></html>;
+  return (
+    <html lang={localeTags[locale]} data-theme="system">
+      <body className="bg-background text-foreground">
+        <Workspace initialLocale={locale}>{children}</Workspace>
+      </body>
+    </html>
+  );
 }

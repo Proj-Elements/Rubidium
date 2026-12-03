@@ -1,19 +1,22 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import type { Dashboard, Task } from "@/lib/types";
+import type { Task } from "@/lib/types";
 
-export const WorkspaceContext = createContext<{
-  dashboard: Dashboard | null;
-  error: string;
-  refresh: () => Promise<void>;
-  openTask: (task?: Task, duplicate?: boolean) => void;
-  notify: (message: string, kind?: "error" | "success") => void;
-  logout: () => Promise<void>;
-} | null>(null);
+export interface WorkspaceContextValue {
+  openNewReminder: () => void;
+  openEditReminder: (task: Task) => void;
+  openDuplicateReminder: (task: Task) => void;
+  openReminderDetails: (task: Task) => void;
+  openCommandPalette: () => void;
+  refreshWorkspace: () => void;
+  notifyChange: () => void;
+}
+
+export const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function useWorkspace() {
   const context = useContext(WorkspaceContext);
-  if (!context) throw new Error("Workspace context is required");
+  if (!context) throw new Error("useWorkspace must be used within Workspace");
   return context;
 }

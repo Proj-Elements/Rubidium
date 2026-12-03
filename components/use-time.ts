@@ -1,16 +1,15 @@
 "use client";
 
-import { clockTime, formatTime, SCHEDULE_TIME_ZONE } from "@/lib/ui";
-import { useWorkspace } from "./workspace-context";
-import { useLocale } from "./locale-provider";
+import { useEffect, useState } from "react";
 
-export function useTime() {
-  const { dashboard } = useWorkspace();
-  const locale = useLocale();
-  const timeZone = dashboard?.displayTimeZone ?? SCHEDULE_TIME_ZONE;
-  return {
-    timeZone,
-    formatTime: (value: string | null, options?: Intl.DateTimeFormatOptions) => formatTime(value, { timeZone, ...options }, locale),
-    clockTime: (value: string) => clockTime(value, timeZone, locale),
-  };
+/** Shared 15s heartbeat clock so countdowns stay accurate without per-card intervals. */
+export function useNow(intervalMs = 15_000): number {
+  const [now, setNow] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+
+  return now;
 }

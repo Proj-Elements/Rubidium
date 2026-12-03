@@ -4,26 +4,42 @@ import { I18nProvider } from "react-aria";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import { LOCALE_COOKIE, localeTags, translate, type Locale, type MessageKey, type MessageValues } from "@/lib/i18n";
+import { translateExtra, type ExtraMessageKey } from "./i18n-extra";
 
-type LocaleContextValue = { locale: Locale; setLocale: (locale: Locale) => void; t: (key: MessageKey, values?: MessageValues) => string };
+type LocaleContextValue = {
+  locale: Locale;
+  setLocale: (locale: Locale) => void;
+  t: (key: MessageKey, values?: MessageValues) => string;
+  tx: (key: ExtraMessageKey, values?: MessageValues) => string;
+};
 
 const LocaleContext = createContext<LocaleContextValue | null>(null);
 
 export function LocaleProvider({ locale, children }: { locale: Locale; children: ReactNode }) {
   const router = useRouter();
   const t = useCallback((key: MessageKey, values?: MessageValues) => translate(locale, key, values), [locale]);
-  const value = useMemo<LocaleContextValue>(() => ({
-    locale,
-    setLocale: (next) => {
-      document.cookie = `${LOCALE_COOKIE}=${next}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
-      if (next !== locale) router.refresh();
-    },
-    t,
-  }), [locale, router, t]);
+  const tx = useCallback((key: ExtraMessageKey, values?: MessageValues) => translateExtra(locale, key, values), [locale]);
 
-  return <LocaleContext.Provider value={value}>
-    <I18nProvider locale={localeTags[locale]}>{children}</I18nProvider>
-  </LocaleContext.Provider>;
+  const value = useMemo<LocaleContextValue>(
+    () => ({
+      locale,
+      setLocale: (next) => {
+        document.cookie = `${LOCALE_COOKIE}=${next}; Path=/; Max-Age=31536000; SameSite=Lax${
+          location.protocol === "https:" ? "; Secure" : ""
+        }`;
+        if (next !== locale) router.refresh();
+      },
+      t,
+      tx,
+    }),
+    [locale, router, t, tx],
+  );
+
+  return (
+    <LocaleContext.Provider value={value}>
+      <I18nProvider locale={localeTags[locale]}>{children}</I18nProvider>
+    </LocaleContext.Provider>
+  );
 }
 
 export function useLocale() {

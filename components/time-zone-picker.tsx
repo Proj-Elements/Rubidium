@@ -1,44 +1,167 @@
 "use client";
 
-import { Label, ListBox, SearchField, Select } from "@heroui/react";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { Button, Description, Label, ListBox, Popover, ScrollShadow, SearchField } from "@heroui/react";
+import { useMemo, useState } from "react";
+import { SCHEDULE_TIME_ZONE } from "@/lib/types";
+import { Glyph } from "./icons";
 import { useTranslations } from "./locale-provider";
 
-const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-const subscribe = () => () => undefined;
+const FALLBACK_ZONES = [
+  "Asia/Shanghai",
+  "Asia/Tokyo",
+  "Asia/Hong_Kong",
+  "Asia/Taipei",
+  "Asia/Singapore",
+  "America/New_York",
+  "America/Los_Angeles",
+  "Europe/London",
+  "Europe/Berlin",
+  "UTC",
+];
 
-export function timeZoneLabel(timeZone: string, date = new Date()): string {
+function zoneOffsetLabel(zone: string): string {
   try {
-    const name = new Intl.DateTimeFormat("en", { timeZone, timeZoneName: "shortOffset" })
-      .formatToParts(date).find((part) => part.type === "timeZoneName")?.value;
-    const match = name?.match(/^GMT(?:([+-])(\d{1,2})(?::(\d{2}))?)?$/);
-    if (match) return `${timeZone} · UTC${match[1] ?? "+"}${match[2] ?? "0"}${match[3] ? `:${match[3]}` : ""}`;
-  } catch { /* Invalid stored zones fall back to an explicit zero offset. */ }
-  return `${timeZone} · UTC+0`;
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      timeZoneName: "shortOffset",
+    }).formatToParts(new Date());
+    return parts.find((part) => part.type === "timeZoneName")?.value ?? "";
+  } catch {
+    return "";
+  }
 }
 
-export function useBrowserTimeZone() {
-  return useSyncExternalStore(subscribe, browserTimeZone, () => "UTC");
+function getAllTimeZones(): Array<{ id: string; offset: string }> {
+  let zones: string[];
+  try {
+    zones =
+      typeof Intl.supportedValuesOf === "function"
+        ? Intl.supportedValuesOf("timeZone")
+        : FALLBACK_ZONES;
+  } catch {
+    zones = FALLBACK_ZONES;
+  }
+  if (!zones.includes(SCHEDULE_TIME_ZONE)) zones = [SCHEDULE_TIME_ZONE, ...zones];
+  if (!zones.includes("UTC")) zones = [...zones, "UTC"];
+  return zones.map((id) => ({ id, offset: zoneOffsetLabel(id) }));
 }
 
-export function TimeZonePicker({ label, value, onChange, isDisabled = false }: { label?: string; value: string; onChange: (value: string) => void; isDisabled?: boolean }) {
+export function TimeZonePicker({
+  id,
+  label,
+  description,
+  value,
+  onChange,
+  variant = "primary",
+  isDisabled = false,
+  className = "",
+}: {
+  id?: string;
+  label?: string;
+  description?: string;
+  value: string;
+  onChange: (zone: string) => void;
+  variant?: "primary" | "secondary";
+  isDisabled?: boolean;
+  className?: string;
+}) {
   const { t } = useTranslations();
-  const fieldLabel = label ?? t("timezone.label");
+  const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const zones = useMemo(() => [...new Set(["UTC", value, ...Intl.supportedValuesOf("timeZone")])].sort(), [value]);
-  const filteredZones = zones.filter((zone) => zone.toLowerCase().includes(query.trim().toLowerCase()));
-  return <Select className="workspace-field" fullWidth variant="secondary" value={value} isDisabled={isDisabled} onChange={(key) => { if (key !== null) onChange(String(key)); }}>
-    <Label>{fieldLabel}</Label>
-    <Select.Trigger className="min-h-11"><Select.Value className="truncate" /><Select.Indicator /></Select.Trigger>
-    <Select.Popover className="max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-2rem)]">
-      <div className="grid gap-1">
-        <SearchField aria-label={t("timezone.search")} value={query} onChange={setQuery} className="px-2 pt-2">
-          <SearchField.Group><SearchField.SearchIcon /><SearchField.Input placeholder={t("timezone.searchIana")} /></SearchField.Group>
-        </SearchField>
-        <ListBox className="max-h-52 overscroll-contain overflow-y-auto" renderEmptyState={() => <p className="p-3 text-sm text-muted">{t("timezone.noneFound")}</p>}>
-          {filteredZones.map((zone) => <ListBox.Item key={zone} id={zone} textValue={zone} className="min-h-[44px]">{timeZoneLabel(zone)}<ListBox.ItemIndicator /></ListBox.Item>)}
-        </ListBox>
-      </div>
-    </Select.Popover>
-  </Select>;
+  const allZones = useMemo(() => getAllTimeZones(), []);
+
+  const filtered = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    if (!term) return allZones;
+    return allZones.filter(
+      (item) =>
+        item.id.toLowerCase().includes(term) || item.offset.toLowerCase().includes(term),
+    );
+  }, [allZones, query]);
+
+  const currentOffset = useMemo(() => zoneOffsetLabel(value), [value]);
+
+  return (
+    <div className={`flex flex-col gap-1.5 ${className}`.trim()}>
+      {label && <Label htmlFor={id}>{label}</Label>}
+      <Popover
+        isOpen={isOpen}
+        onOpenChange={(open) => {
+          setIsOpen(open);
+          if (!open) setQuery("");
+        }}
+      >
+        <Button
+          id={id}
+          aria-label={label ?? t("timezone.label")}
+          isDisabled={isDisabled}
+          variant={variant === "secondary" ? "secondary" : "outline"}
+          className="h-10 w-full justify-between px-3 font-normal"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Glyph name="globe" size={15} className="text-muted" />
+            <span className="truncate text-sm">{value || SCHEDULE_TIME_ZONE}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-2">
+            {currentOffset && (
+              <span className="text-muted text-xs tabular-nums">{currentOffset}</span>
+            )}
+            <Glyph name="chevronDown" size={14} className="text-muted" />
+          </span>
+        </Button>
+        <Popover.Content className="w-[min(22rem,calc(100vw-2rem))] p-2" placement="bottom start">
+          <Popover.Dialog className="flex flex-col gap-2 outline-none">
+            <SearchField
+              aria-label={t("timezone.searchIana")}
+              autoFocus
+              fullWidth
+              value={query}
+              variant="secondary"
+              onChange={setQuery}
+            >
+              <SearchField.Group>
+                <SearchField.SearchIcon />
+                <SearchField.Input placeholder={t("timezone.search")} />
+                <SearchField.ClearButton />
+              </SearchField.Group>
+            </SearchField>
+            <ScrollShadow className="max-h-60 overflow-y-auto">
+              {filtered.length === 0 ? (
+                <div className="text-muted py-6 text-center text-xs">
+                  {t("timezone.noneFound")}
+                </div>
+              ) : (
+                <ListBox
+                  aria-label={t("timezone.label")}
+                  selectedKeys={new Set([value])}
+                  selectionMode="single"
+                  onAction={(key) => {
+                    const next = String(key);
+                    onChange(next);
+                    setIsOpen(false);
+                    setQuery("");
+                  }}
+                >
+                  {filtered.slice(0, 120).map((zone) => (
+                    <ListBox.Item key={zone.id} id={zone.id} textValue={zone.id}>
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                        <span className="truncate text-sm">{zone.id}</span>
+                        {zone.offset && (
+                          <span className="text-muted shrink-0 text-xs tabular-nums">
+                            {zone.offset}
+                          </span>
+                        )}
+                      </div>
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  ))}
+                </ListBox>
+              )}
+            </ScrollShadow>
+          </Popover.Dialog>
+        </Popover.Content>
+      </Popover>
+      {description && <Description>{description}</Description>}
+    </div>
+  );
 }

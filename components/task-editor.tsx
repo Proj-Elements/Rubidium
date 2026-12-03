@@ -1,236 +1,880 @@
 "use client";
 
+import {
+  Accordion,
+  Alert,
+  AlertDialog,
+  Button,
+  Chip,
+  Description,
+  Drawer,
+  FieldError,
+  Form,
+  Input,
+  Label,
+  ListBox,
+  NumberField,
+  ProgressBar,
+  Select,
+  Surface,
+  TextArea,
+  TextField,
+  toast,
+} from "@heroui/react";
 import { Segment } from "@heroui-pro/react";
-
-import { Button, Fieldset, Form, Modal, Popover, Separator, Tooltip } from "@heroui/react";
-import { parseDate } from "@internationalized/date";
+import { NumberStepper } from "@heroui-pro/react/number-stepper";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { REMINDER_CONTENT_MAX_BYTES, reminderContentBytes } from "@/lib/contracts";
-import type { Channel, RecurrencePreset, Task, TaskInput } from "@/lib/types";
-import { api, clientPresetCron, createIdempotencyKey, duplicateStart, errorMessage, localDateValue, localInputValue, toOffsetDateTime } from "@/lib/ui";
-import { presetMessageKeys } from "@/lib/i18n";
-import { useTime } from "./use-time";
-import { CalendarField } from "./calendar-field";
+import {
+  DEFAULT_REMINDER_BODY,
+  REMINDER_CONTENT_MAX_BYTES,
+  reminderContentBytes,
+} from "@/lib/contracts";
+import {
+  DEFAULT_SETTINGS,
+  SCHEDULE_TIME_ZONE,
+  type AppSettings,
+  type Channel,
+  type RecurrencePreset,
+  type Task,
+} from "@/lib/types";
+import {
+  api,
+  clientPresetCron,
+  duplicateStart,
+  errorMessage,
+  formatTime,
+  localInputValue,
+  toOffsetDateTime,
+  createIdempotencyKey,
+} from "@/lib/ui";
+import { DateOnlyField, DateTagInput, DateTimeField } from "./calendar-field";
 import { Glyph } from "./icons";
-import { AreaField, Confirm, Details, Field, Notice, NumericField, Pick, WorkspaceLink } from "./primitives";
-import { useWorkspace } from "./workspace-context";
-import { useUnsaved } from "./use-unsaved";
-import { useResource } from "./use-resource";
-import { TimeZonePicker } from "./time-zone-picker";
 import { useTranslations } from "./locale-provider";
+import { TimeZonePicker } from "./time-zone-picker";
+import { useUnsavedGuard } from "./use-unsaved";
 
-export function TaskEditor({ task, duplicate = false, onClose }: { task?: Task; duplicate?: boolean; onClose: () => void }) {
-  const { t, locale } = useTranslations();
-  const { formatTime, timeZone: displayTimeZone } = useTime();
-  const [persisted, setPersisted] = useState<Task | undefined>(duplicate ? undefined : task);
-  const editing = Boolean(persisted);
-  const { refresh, notify, dashboard } = useWorkspace();
-  const { data: channels } = useResource<{ channels: Channel[] }>("/api/channels", 0);
-  const [name, setName] = useState(task ? duplicate ? `${task.name.slice(0, 80 - t("reminder.duplicateSuffix").length)}${t("reminder.duplicateSuffix")}` : task.name : "");
-  const [description, setDescription] = useState(task?.description ?? "");
-  const [timeZone, setTimeZone] = useState(task?.timeZone ?? displayTimeZone);
-  const [startsAt, setStartsAt] = useState(() => task ? duplicate ? duplicateStart(task) : localInputValue(new Date(task.startsAt), task.timeZone) : localInputValue(new Date(Date.now() + 300_000), displayTimeZone));
-  const [preset, setPreset] = useState<RecurrencePreset>(task?.preset ?? "once");
-  const [cron, setCron] = useState(task?.cron ?? "0 9 * * *");
-  const [limit, setLimit] = useState(task?.endDate ? "date" : task && task.repeatCount === null ? "never" : "count");
-  const [count, setCount] = useState(task?.repeatCount ?? 30);
-  const [endDate, setEndDate] = useState(() => {
-    const today = localDateValue(new Date(), timeZone);
-    if (task?.endDate && (!duplicate || task.endDate >= today)) return task.endDate;
-    return parseDate(today).add({ days: 30 }).toString();
-  });
-  const [busy, setBusy] = useState(false);
-  const [discardChanges, setDiscardChanges] = useState(false);
-  const [error, setError] = useState("");
-  const [lateness, setLateness] = useState(task?.maxLatenessMinutes ?? NaN);
-  const [deviceId, setDeviceId] = useState(task?.deviceId ?? "default");
-  const [sound, setSound] = useState(task?.notification?.sound ?? "");
-  const [group, setGroup] = useState(task?.notification?.group ?? "");
-  const [skipDates, setSkipDates] = useState(task?.skipDates?.join(", ") ?? "");
-  const [includeDates, setIncludeDates] = useState(task?.includeDates?.join(", ") ?? "");
-  const [previewVersion, setPreviewVersion] = useState(0);
-  const creation = useRef<{ payload: string; key: string } | null>(null);
-  const descriptionInput = useRef<HTMLTextAreaElement>(null);
-  const contentSize = reminderContentBytes(name, description);
-  const contentOverLimit = contentSize > REMINDER_CONTENT_MAX_BYTES;
-  const generatedCron = preset === "custom" ? cron : clientPresetCron(preset, startsAt);
-  const savedStart = persisted?.startsAt ?? (duplicate ? task?.nextRunAt ?? task?.startsAt : task?.startsAt);
-  const payload = useMemo<TaskInput>(() => ({
-    name, description, startsAt: toOffsetDateTime(startsAt, timeZone, savedStart), timeZone,
-    maxLatenessMinutes: Number.isNaN(lateness) ? null : lateness, preset, cron: generatedCron,
-    repeatCount: preset === "once" ? 1 : limit === "count" ? count : null,
-    endDate: preset !== "once" && limit === "date" ? endDate : null,
-    deviceId, notification: { ...task?.notification, sound: sound || undefined, group: group || undefined },
-    skipDates: skipDates.split(/[\s,，]+/).filter(Boolean),
-    includeDates: preset === "weekdays" ? includeDates.split(/[\s,，]+/).filter(Boolean) : [],
-  }), [name, description, startsAt, timeZone, savedStart, lateness, preset, generatedCron, limit, count, endDate, deviceId, task?.notification, sound, group, skipDates, includeDates]);
-  const serialized = JSON.stringify(payload);
-  const [savedPayload, setSavedPayload] = useState(serialized);
-  const latestPayload = useRef(serialized);
-  useEffect(() => { latestPayload.current = serialized; }, [serialized]);
-  const dirty = serialized !== savedPayload;
-  useUnsaved(dirty);
-  function close() {
-    if (busy) return;
-    if (dirty) setDiscardChanges(true);
-    else onClose();
+export type TaskEditorState =
+  | { mode: "create" }
+  | { mode: "edit"; task: Task }
+  | { mode: "duplicate"; task: Task };
+
+type EndMode = "never" | "afterCount" | "onDate";
+
+interface TaskFormDraft {
+  name: string;
+  description: string;
+  wallStart: string;
+  preset: RecurrencePreset;
+  cron: string;
+  endMode: EndMode;
+  repeatCount: number;
+  endDate: string;
+  timeZone: string;
+  deviceId: string;
+  skipDates: string[];
+  includeDates: string[];
+  maxLatenessMinutes: string;
+  group: string;
+  sound: string;
+  icon: string;
+}
+
+const PRESETS: RecurrencePreset[] = ["once", "daily", "weekdays", "weekly", "monthly", "custom"];
+
+function buildInitialDraft(state: TaskEditorState | null, suffix: string): TaskFormDraft {
+  const defaultWall = localInputValue(new Date(Date.now() + 10 * 60_000), SCHEDULE_TIME_ZONE);
+  if (!state || state.mode === "create") {
+    return {
+      name: "",
+      description: "",
+      wallStart: defaultWall,
+      preset: "once",
+      cron: clientPresetCron("once", defaultWall) || "0 9 * * *",
+      endMode: "never",
+      repeatCount: 5,
+      endDate: "",
+      timeZone: SCHEDULE_TIME_ZONE,
+      deviceId: "default",
+      skipDates: [],
+      includeDates: [],
+      maxLatenessMinutes: "",
+      group: "",
+      sound: "",
+      icon: "",
+    };
   }
-  useEffect(() => { const timer = setInterval(() => setPreviewVersion((value) => value + 1), 30_000); return () => clearInterval(timer); }, []);
-  const previewKey = payload.startsAt ? JSON.stringify({
-    name: t("reminder.preview"), startsAt: payload.startsAt, timeZone, preset, cron: generatedCron, repeatCount: payload.repeatCount,
-    endDate: payload.endDate, skipDates: payload.skipDates, includeDates: payload.includeDates, taskId: persisted?.id,
-  }) : "";
-  const [preview, setPreview] = useState<{ key: string; dates: string[]; error: string }>({ key: "", dates: [], error: "" });
+
+  const task = state.task;
+  const tz = task.timeZone || SCHEDULE_TIME_ZONE;
+  const wallStart =
+    state.mode === "duplicate"
+      ? duplicateStart(task)
+      : localInputValue(new Date(task.startsAt), tz) || defaultWall;
+
+  const endMode: EndMode =
+    task.endDate !== null ? "onDate" : task.repeatCount !== null ? "afterCount" : "never";
+
+  return {
+    name: state.mode === "duplicate" ? `${task.name}${suffix}`.slice(0, 80) : task.name,
+    description: task.description,
+    wallStart,
+    preset: task.preset,
+    cron: task.preset === "custom" ? task.cron : clientPresetCron(task.preset, wallStart) || task.cron,
+    endMode,
+    repeatCount: task.repeatCount ?? 5,
+    endDate: task.endDate ?? "",
+    timeZone: tz,
+    deviceId: task.deviceId || "default",
+    skipDates: [...task.skipDates],
+    includeDates: [...task.includeDates],
+    maxLatenessMinutes: task.maxLatenessMinutes !== null ? String(task.maxLatenessMinutes) : "",
+    group: task.notification?.group ?? "",
+    sound: task.notification?.sound ?? "",
+    icon: task.notification?.icon ?? "",
+  };
+}
+
+export function TaskEditor({
+  editorState,
+  onClose,
+  onSaved,
+  onOpenChannelSettings,
+}: {
+  editorState: TaskEditorState | null;
+  onClose: () => void;
+  onSaved: () => void;
+  onOpenChannelSettings: () => void;
+}) {
+  const { locale, t, tx } = useTranslations();
+  const isOpen = editorState !== null;
+  const editingTask = editorState?.mode === "edit" ? editorState.task : null;
+
+  const [draft, setDraft] = useState<TaskFormDraft>(() =>
+    buildInitialDraft(editorState, t("reminder.duplicateSuffix")),
+  );
+  const [baselineJson, setBaselineJson] = useState("");
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [submitError, setSubmitError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const [previewDates, setPreviewDates] = useState<string[]>([]);
+  const [previewError, setPreviewError] = useState("");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
+
+  // Reset form when editor opens/changes target
   useEffect(() => {
-    if (!previewKey) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void api<{ dates: string[] }>("/api/tasks/preview", { method: "POST", body: previewKey, signal: controller.signal })
-        .then((data) => setPreview({ key: previewKey, dates: data.dates, error: "" }))
-        .catch((error) => { if (!controller.signal.aborted) setPreview({ key: previewKey, dates: [], error: errorMessage(error, locale) }); });
-    }, 350);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [previewKey, previewVersion, locale]);
+    if (!editorState) return;
+    const initial = buildInitialDraft(editorState, t("reminder.duplicateSuffix"));
+    setDraft(initial);
+    setBaselineJson(JSON.stringify(initial));
+    setSubmitError("");
+    setPreviewError("");
+    setConfirmDiscard(false);
+    idempotencyKeyRef.current = createIdempotencyKey();
+  }, [editorState, t]);
 
-  const currentPreview = previewKey && preview.key === previewKey ? preview : null;
-  const nextPreview = currentPreview?.dates[0];
-  const previewStatus = !previewKey ? t("reminder.noValidStart") : !currentPreview ? t("reminder.calculating")
-    : currentPreview.error ? t("reminder.previewUnavailable") : t("reminder.noOccurrences");
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    if (contentOverLimit) {
-      descriptionInput.current?.focus();
-      return;
-    }
-    if (preset !== "once" && limit === "count" && !Number.isInteger(count)) {
-      setError(t("reminder.validCountRequired"));
-      return;
-    }
-    setBusy(true);
-    try {
-      const body = JSON.stringify({ ...payload, ...(persisted ? { revision: persisted.revision } : {}) });
-      if (!creation.current || creation.current.payload !== body) creation.current = { payload: body, key: createIdempotencyKey() };
-      const response = await api<{ task: Task }>(persisted ? `/api/tasks/${persisted.id}` : "/api/tasks", {
-        method: persisted ? "PUT" : "POST", headers: persisted ? {} : { "idempotency-key": creation.current.key }, body,
+  // Fetch channels & global settings while open
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    Promise.all([
+      api<{ channels: Channel[] }>("/api/channels"),
+      api<{ settings: AppSettings }>("/api/settings"),
+    ])
+      .then(([channelRes, settingsRes]) => {
+        if (cancelled) return;
+        setChannels(channelRes.channels);
+        setAppSettings(settingsRes.settings);
+      })
+      .catch(() => {
+        // Non-fatal fallback to defaults
       });
-      setPersisted(response.task); setSavedPayload(serialized);
-      notify(editing ? t("reminder.updated") : t("reminder.saved"));
-      void refresh();
-      window.dispatchEvent(new Event("rubidium:tasks-changed"));
-      if (latestPayload.current === serialized) onClose();
-      else setError(t("reminder.savedWithNewEdits"));
-    } catch (error) { setError(errorMessage(error, locale)); }
-    finally { setBusy(false); }
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
+  const isDirty = isOpen && baselineJson !== "" && JSON.stringify(draft) !== baselineJson;
+  useUnsavedGuard("task-editor", isDirty);
+
+  const resolvedCron =
+    draft.preset === "custom" ? draft.cron : clientPresetCron(draft.preset, draft.wallStart) || draft.cron;
+
+  const byteCount = useMemo(
+    () => reminderContentBytes(draft.name, draft.description),
+    [draft.name, draft.description],
+  );
+  const byteRatio = Math.min(100, Math.round((byteCount / REMINDER_CONTENT_MAX_BYTES) * 100));
+  const bytesExceeded = byteCount > REMINDER_CONTENT_MAX_BYTES;
+
+  const compiledPayload = useMemo(() => {
+    const startsAt = toOffsetDateTime(draft.wallStart, draft.timeZone, editingTask?.startsAt);
+    if (!startsAt) return null;
+
+    const repeatCount =
+      draft.preset === "once"
+        ? 1
+        : draft.endMode === "afterCount"
+          ? draft.repeatCount
+          : null;
+    const endDate =
+      draft.preset === "once"
+        ? null
+        : draft.endMode === "onDate" && draft.endDate
+          ? draft.endDate
+          : null;
+
+    const lateness = draft.maxLatenessMinutes.trim()
+      ? Number(draft.maxLatenessMinutes.trim())
+      : null;
+
+    const notification: Record<string, string> = {};
+    if (draft.sound.trim()) notification.sound = draft.sound.trim();
+    if (draft.group.trim()) notification.group = draft.group.trim();
+    if (draft.icon.trim()) notification.icon = draft.icon.trim();
+
+    return {
+      name: draft.name.trim() || t("reminder.notificationTitle"),
+      description: draft.description,
+      startsAt,
+      preset: draft.preset,
+      cron: resolvedCron.trim(),
+      repeatCount,
+      endDate,
+      timeZone: draft.timeZone,
+      maxLatenessMinutes: Number.isSafeInteger(lateness) && (lateness ?? 0) > 0 ? lateness : null,
+      deviceId: draft.deviceId || "default",
+      notification,
+      skipDates: draft.skipDates,
+      includeDates: draft.preset === "weekdays" ? draft.includeDates : [],
+    };
+  }, [draft, editingTask?.startsAt, resolvedCron, t]);
+
+  // Debounced schedule preview
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!compiledPayload || !compiledPayload.cron || compiledPayload.cron.length < 9) {
+      setPreviewDates([]);
+      setPreviewError(t("reminder.noValidStart"));
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setPreviewLoading(true);
+      setPreviewError("");
+      try {
+        const res = await api<{ dates: string[] }>("/api/tasks/preview", {
+          method: "POST",
+          signal: controller.signal,
+          body: JSON.stringify({
+            ...compiledPayload,
+            ...(editingTask ? { taskId: editingTask.id } : {}),
+          }),
+        });
+        setPreviewDates(res.dates);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setPreviewDates([]);
+        setPreviewError(errorMessage(err, locale));
+      } finally {
+        if (!controller.signal.aborted) setPreviewLoading(false);
+      }
+    }, 220);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [compiledPayload, editingTask, isOpen, locale, t]);
+
+  const selectedChannel = useMemo(() => {
+    if (draft.deviceId === "default") return channels.find((c) => c.isDefault) ?? channels[0] ?? null;
+    return channels.find((c) => c.id === draft.deviceId) ?? channels[0] ?? null;
+  }, [channels, draft.deviceId]);
+
+  const showBarkMissingWarning =
+    selectedChannel?.type === "bark" && !selectedChannel.credentialConfigured;
+
+  const displayTimeZone = appSettings.displayTimeZone || SCHEDULE_TIME_ZONE;
+
+  function requestClose() {
+    if (isDirty) {
+      setConfirmDiscard(true);
+    } else {
+      onClose();
+    }
   }
 
-  return <>
-    <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) close(); }} isDismissable={!busy} isKeyboardDismissDisabled={busy}>
-      <Modal.Container size="lg" placement="auto" scroll="inside"><Modal.Dialog className="p-0">
-        <Form className="flex min-h-0 flex-col" onSubmit={save}>
-          <Modal.Header className="shrink-0 flex-row items-start justify-between gap-3 px-5 pt-5 sm:px-6">
-            <div className="space-y-1">
-              <Modal.Heading className="text-xl font-semibold">{editing ? t("reminder.edit") : duplicate ? t("reminder.duplicate") : t("reminder.create")}</Modal.Heading>
-            </div>
-            <Tooltip delay={350}>
-              <Modal.CloseTrigger aria-label={t("reminder.closeEditor")} className="static shrink-0 max-sm:size-11" isDisabled={busy} />
-              <Tooltip.Content>{t("reminder.closeEditor")}</Tooltip.Content>
-            </Tooltip>
-          </Modal.Header>
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setSubmitError("");
 
-          <Modal.Body className="@container/editor grid content-start gap-5 px-5 py-4 sm:px-6 sm:py-5">
-            <div className="grid gap-3">
-              <Field label={t("reminder.name")} value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} placeholder={t("reminder.namePlaceholder")} />
-              <AreaField label={t("reminder.content")} rows={2} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000}
-                ref={descriptionInput} placeholder={t("reminder.contentPlaceholderWithDefault", { body: t("reminder.defaultBody") })} className="resize-y"
-                error={contentOverLimit ? t("reminder.contentTooLong", { count: contentSize - REMINDER_CONTENT_MAX_BYTES }) : undefined} />
-            </div>
+    if (!draft.name.trim()) {
+      setSubmitError(t("reminder.namePlaceholder"));
+      return;
+    }
+    if (bytesExceeded) {
+      setSubmitError(t("reminder.contentTooLong", { count: REMINDER_CONTENT_MAX_BYTES }));
+      return;
+    }
+    if (!compiledPayload) {
+      setSubmitError(t("reminder.noValidStart"));
+      return;
+    }
 
-            <Fieldset className="min-w-0">
-              <Fieldset.Legend className="mb-1 pt-1 font-semibold">{t("reminder.schedule")} <span className="ms-2 text-xs font-normal text-muted [overflow-wrap:anywhere]">{timeZone}</span></Fieldset.Legend>
-              <Fieldset.Group className="grid gap-3 space-y-0 sm:gap-4">
-                <div className="grid items-start gap-3 sm:grid-cols-[1.3fr_1fr] sm:gap-4">
-                  <CalendarField label={t("reminder.startTime")} value={startsAt} onChange={setStartsAt} timeZone={timeZone} />
-                  <Pick label={t("reminder.repeat")} value={preset} onChange={(value) => setPreset(value as RecurrencePreset)} options={Object.entries(presetMessageKeys).map(([value, key]) => ({ value, label: t(key) }))} />
-                </div>
-                {preset === "custom" && <Field label={t("reminder.cron")} value={cron} onChange={(event) => setCron(event.target.value)} required maxLength={80} />}
-                {preset !== "once" && <section className="grid gap-2" aria-label={t("reminder.endConditions")}>
-                  <div className="grid items-start gap-3 @min-[26rem]/editor:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-                    <div className="workspace-field grid gap-1">
-                      <h3 className="label font-medium text-foreground">{t("reminder.ends")}</h3>
-                      <Segment aria-label={t("reminder.endCondition")} className="w-fit max-w-full" selectedKey={limit} onSelectionChange={(key) => setLimit(String(key))}>
-                        <Segment.Item id="count">{t("reminder.afterCount")}</Segment.Item>
-                        <Segment.Item id="date">{t("reminder.onDate")}</Segment.Item>
-                        <Segment.Item id="never">{t("reminder.never")}</Segment.Item>
-                      </Segment>
-                    </div>
-                    {limit === "count" && <NumericField label={t("reminder.repeatCount")} minValue={1} maxValue={100000} value={count} onChange={setCount} isRequired />}
-                    {limit === "date" && <CalendarField label={t("reminder.endDate")} value={endDate} onChange={setEndDate} timeZone={timeZone} dateOnly />}
-                  </div>
-                  {persisted && <p className="text-xs leading-relaxed text-muted tabular-nums">{t("reminder.scheduledCount", { count: persisted.queuedCount })}</p>}
-                </section>}
-              </Fieldset.Group>
-            </Fieldset>
+    const payload = { ...compiledPayload, name: draft.name.trim() };
 
-            <div className="grid gap-3">
-              <Pick label={t("reminder.channel")} value={deviceId} onChange={setDeviceId} options={(channels?.channels ?? [{ id: "default", name: t("channel.defaultName"), type: "bark" as const, isDefault: true }]).map((channel) => ({
-                value: channel.id, label: `${channel.name} · ${channel.type === "ntfy" ? "Ntfy" : "Bark"}`,
-              }))} />
-              {dashboard?.defaultChannel.type === "bark" && !dashboard.defaultChannel.credentialConfigured && deviceId === "default" && <Notice kind="info" action={<WorkspaceLink href="/settings" className="workspace-link">{t("reminder.openSettings")}</WorkspaceLink>}>{t("reminder.barkMissing")}</Notice>}
-            </div>
+    setSubmitting(true);
+    try {
+      if (editingTask) {
+        await api<{ task: Task }>(`/api/tasks/${encodeURIComponent(editingTask.id)}`, {
+          method: "PUT",
+          body: JSON.stringify({ ...payload, revision: editingTask.revision }),
+        });
+        toast.success(t("reminder.updated"));
+      } else {
+        await api<{ task: Task }>("/api/tasks", {
+          method: "POST",
+          headers: { "idempotency-key": idempotencyKeyRef.current },
+          body: JSON.stringify(payload),
+        });
+        toast.success(t("reminder.saved"));
+      }
+      setBaselineJson(JSON.stringify(draft));
+      onSaved();
+      onClose();
+    } catch (err) {
+      setSubmitError(errorMessage(err, locale));
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
-            <Details title={t("reminder.advanced")}>
-              <TimeZonePicker label={t("reminder.timeZone")} value={timeZone} onChange={setTimeZone} />
-              <Field label={t("reminder.skipDates")} value={skipDates} onChange={(event) => setSkipDates(event.target.value)} placeholder="2026-12-25, 2027-01-01" />
-              {preset === "weekdays" && <Field label={t("reminder.extraWorkdays")} value={includeDates} onChange={(event) => setIncludeDates(event.target.value)} placeholder="2026-12-26" />}
-              <NumericField label={t("reminder.maxDelay")} minValue={1} maxValue={525600} value={lateness} onChange={setLateness} />
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={t("reminder.notificationGroup")} value={group} onChange={(event) => setGroup(event.target.value)} maxLength={100} placeholder={t("reminder.useGlobal")} />
-                <Field label={t("reminder.sound")} value={sound} onChange={(event) => setSound(event.target.value)} maxLength={80} placeholder={t("reminder.useGlobal")} />
-              </div>
-              <section className="notification-preview grid gap-2 rounded-lg bg-surface-secondary p-4 text-sm">
-                <h3 className="text-xs font-medium text-muted">{t("reminder.preview")}</h3>
-                <p className="line-clamp-1 font-semibold break-words">{name || t("reminder.notificationTitle")}</p>
-                <p className="line-clamp-3 break-words whitespace-pre-line text-muted">{description.trim() || t("reminder.defaultBody")}</p>
-                <p className="line-clamp-1 text-xs break-words text-muted">{t("reminder.groupLabel", { group: group || t("reminder.globalSettings"), sound: sound || t("reminder.globalSettings") })}</p>
-              </section>
-            </Details>
-          </Modal.Body>
+  const drawerHeading =
+    editorState?.mode === "edit"
+      ? tx("tasks.editTitle")
+      : editorState?.mode === "duplicate"
+        ? tx("tasks.duplicateTitle")
+        : tx("tasks.createTitle");
 
-          <Separator />
-          <Modal.Footer className="shrink-0 flex-col items-stretch gap-2 px-5 pt-3 pb-4 sm:gap-3 sm:px-6 sm:pb-5">
-            <Popover>
-              <Button type="button" variant="tertiary" fullWidth className="h-auto min-h-12 justify-between gap-2 rounded-lg px-3 py-2 text-start">
-                <span className="grid min-w-0 gap-0.5">
-                  <span className="text-xs font-medium text-muted">{t("reminder.schedulePreview")}</span>
-                  <span className={currentPreview?.error ? "text-danger-soft-foreground" : "tabular-nums"} aria-live="polite">
-                    {nextPreview ? <>{persisted?.status === "paused" && t("reminder.previewPaused")}<time dateTime={nextPreview}>{formatTime(nextPreview)}</time></> : previewStatus}
-                  </span>
+  return (
+    <>
+      <Drawer.Backdrop
+        isDismissable={!isDirty}
+        isOpen={isOpen}
+        onOpenChange={(open) => {
+          if (!open) requestClose();
+        }}
+      >
+        <Drawer.Content className="rb-drawer-wide" placement="right">
+          <Drawer.Dialog className="flex h-full flex-col">
+            <Drawer.Header className="border-border flex items-center justify-between border-b px-6 py-4">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="bg-accent-soft text-accent inline-grid size-8 shrink-0 place-items-center rounded-xl">
+                  <Glyph name={editingTask ? "edit" : "plus"} size={16} />
                 </span>
-                <Glyph name="chevronDown" size={14} className="shrink-0 rotate-180 text-muted" />
+                <Drawer.Heading className="truncate text-base font-semibold">
+                  {drawerHeading}
+                </Drawer.Heading>
+              </div>
+              <Button
+                isIconOnly
+                aria-label={t("reminder.closeEditor")}
+                size="sm"
+                variant="ghost"
+                onPress={requestClose}
+              >
+                <Glyph name="close" size={16} />
               </Button>
-              <Popover.Content placement="top start" className="w-72 max-w-[calc(100vw-2rem)] rounded-lg">
-                <Popover.Dialog className="grid gap-2 p-3">
-                  <Popover.Heading className="font-semibold">{t("reminder.upcoming")}</Popover.Heading>
-                  <p className="text-xs text-muted">{t("reminder.displayTimeZone", { zone: displayTimeZone })}</p>
-                  {nextPreview ? <ol className="list-decimal space-y-1 ps-5 tabular-nums">{currentPreview?.dates.slice(0, 3).map((date) => <li key={date}><time dateTime={date}>{formatTime(date)}</time></li>)}</ol>
-                    : <p className={currentPreview?.error ? "text-danger-soft-foreground" : "text-muted"}>{currentPreview?.error || previewStatus}</p>}
-                  {generatedCron && <p className="text-xs text-muted">Cron <code className="[overflow-wrap:anywhere]">{generatedCron}</code></p>}
-                </Popover.Dialog>
-              </Popover.Content>
-            </Popover>
-            {error && <div className="max-h-28 overflow-y-auto"><Notice>{error}</Notice></div>}
-            <div className="flex items-center justify-end gap-2">
-              <Button type="button" variant="ghost" className="max-sm:min-h-11" isDisabled={busy} onPress={close}>{t("common.cancel")}</Button>
-              <Button type="submit" className="max-sm:min-h-11" isPending={busy}>{editing ? t("reminder.saveChanges") : t("reminder.create")}</Button>
-            </div>
-          </Modal.Footer>
-        </Form>
-      </Modal.Dialog></Modal.Container>
-    </Modal.Backdrop>
-    {discardChanges && <Confirm title={t("reminder.discardTitle")} confirmLabel={t("common.abandonChanges")} cancelLabel={t("common.continueEditing")} onClose={() => setDiscardChanges(false)} onConfirm={onClose}>
-      <p>{t("reminder.discardDescription")}</p>
-    </Confirm>}
-  </>;
+            </Drawer.Header>
+
+            <Form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
+              <Drawer.Body className="flex-1 overflow-y-auto px-6 py-5">
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.25fr_0.9fr]">
+                  {/* Left: Main Configuration */}
+                  <div className="flex min-w-0 flex-col gap-5">
+                    {submitError && (
+                      <Alert status="danger">
+                        <Alert.Indicator />
+                        <Alert.Content>
+                          <Alert.Description>{submitError}</Alert.Description>
+                        </Alert.Content>
+                      </Alert>
+                    )}
+
+                    <TextField
+                      fullWidth
+                      isRequired
+                      maxLength={80}
+                      name="name"
+                      value={draft.name}
+                      onChange={(name) => setDraft((prev) => ({ ...prev, name }))}
+                    >
+                      <Label>{t("reminder.name")}</Label>
+                      <Input
+                        autoFocus
+                        placeholder={t("reminder.namePlaceholder")}
+                        variant="secondary"
+                      />
+                    </TextField>
+
+                    <div className="flex flex-col gap-2">
+                      <TextField
+                        fullWidth
+                        isInvalid={bytesExceeded}
+                        maxLength={2000}
+                        name="description"
+                        value={draft.description}
+                        onChange={(description) => setDraft((prev) => ({ ...prev, description }))}
+                      >
+                        <Label>{t("reminder.content")}</Label>
+                        <TextArea
+                          placeholder={t("reminder.contentPlaceholderWithDefault", {
+                            body: DEFAULT_REMINDER_BODY,
+                          })}
+                          rows={3}
+                          variant="secondary"
+                        />
+                        {bytesExceeded && (
+                          <FieldError>
+                            {t("reminder.contentTooLong", { count: REMINDER_CONTENT_MAX_BYTES })}
+                          </FieldError>
+                        )}
+                      </TextField>
+
+                      <ProgressBar
+                        aria-label={tx("tasks.byteBudget", {
+                          bytes: byteCount,
+                          max: REMINDER_CONTENT_MAX_BYTES,
+                        })}
+                        color={bytesExceeded ? "danger" : byteRatio > 80 ? "warning" : "accent"}
+                        size="sm"
+                        value={byteRatio}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted text-xs">
+                            {tx("tasks.byteBudget", {
+                              bytes: byteCount,
+                              max: REMINDER_CONTENT_MAX_BYTES,
+                            })}
+                          </span>
+                        </div>
+                        <ProgressBar.Track>
+                          <ProgressBar.Fill />
+                        </ProgressBar.Track>
+                      </ProgressBar>
+                    </div>
+
+                    <DateTimeField
+                      label={t("reminder.startTime")}
+                      value={draft.wallStart}
+                      variant="secondary"
+                      onChange={(wallStart) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          wallStart,
+                          cron:
+                            prev.preset === "custom"
+                              ? prev.cron
+                              : clientPresetCron(prev.preset, wallStart) || prev.cron,
+                        }))
+                      }
+                    />
+
+                    <div className="flex flex-col gap-2">
+                      <Label>{t("reminder.repeat")}</Label>
+                      <div className="overflow-x-auto pb-1">
+                        <Segment
+                          selectedKey={draft.preset}
+                          size="sm"
+                          onSelectionChange={(key) => {
+                            const preset = String(key) as RecurrencePreset;
+                            setDraft((prev) => ({
+                              ...prev,
+                              preset,
+                              cron:
+                                preset === "custom"
+                                  ? prev.cron
+                                  : clientPresetCron(preset, prev.wallStart) || prev.cron,
+                              includeDates: preset === "weekdays" ? prev.includeDates : [],
+                            }));
+                          }}
+                        >
+                          {PRESETS.map((preset) => (
+                            <Segment.Item key={preset} id={preset}>
+                              {t(`preset.${preset}`)}
+                            </Segment.Item>
+                          ))}
+                        </Segment>
+                      </div>
+                    </div>
+
+                    {draft.preset === "custom" ? (
+                      <TextField
+                        fullWidth
+                        isRequired
+                        name="cron"
+                        value={draft.cron}
+                        onChange={(cron) => setDraft((prev) => ({ ...prev, cron }))}
+                      >
+                        <Label>{t("reminder.cron")}</Label>
+                        <Input className="font-mono" placeholder="0 9 * * 1-5" variant="secondary" />
+                        <Description>{tx("tasks.cronHelper")}</Description>
+                      </TextField>
+                    ) : (
+                      <div className="bg-surface-secondary flex items-center justify-between rounded-xl px-3 py-2">
+                        <span className="text-muted text-xs">{tx("tasks.cronPresetHint")}</span>
+                        <code className="text-foreground font-mono text-xs font-medium">
+                          {resolvedCron}
+                        </code>
+                      </div>
+                    )}
+
+                    {draft.preset !== "once" && (
+                      <div className="flex flex-col gap-3">
+                        <div className="flex flex-col gap-1.5">
+                          <Label>{t("reminder.endCondition")}</Label>
+                          <Segment
+                            selectedKey={draft.endMode}
+                            size="sm"
+                            onSelectionChange={(key) =>
+                              setDraft((prev) => ({ ...prev, endMode: String(key) as EndMode }))
+                            }
+                          >
+                            <Segment.Item id="never">{t("reminder.never")}</Segment.Item>
+                            <Segment.Item id="afterCount">{t("reminder.afterCount")}</Segment.Item>
+                            <Segment.Item id="onDate">{t("reminder.onDate")}</Segment.Item>
+                          </Segment>
+                        </div>
+
+                        {draft.endMode === "afterCount" && (
+                          <NumberStepper
+                            aria-label={t("reminder.repeatCount")}
+                            maxValue={100000}
+                            minValue={1}
+                            value={draft.repeatCount}
+                            onChange={(value: number) =>
+                              setDraft((prev) => ({ ...prev, repeatCount: Math.max(1, value) }))
+                            }
+                          >
+                            <Label>{t("reminder.repeatCount")}</Label>
+                            <NumberStepper.Group>
+                              <NumberStepper.DecrementButton />
+                              <NumberStepper.Value />
+                              <NumberStepper.IncrementButton />
+                            </NumberStepper.Group>
+                          </NumberStepper>
+                        )}
+
+                        {draft.endMode === "onDate" && (
+                          <DateOnlyField
+                            label={t("reminder.endDate")}
+                            minValue={draft.wallStart.slice(0, 10)}
+                            value={draft.endDate}
+                            variant="secondary"
+                            onChange={(endDate) => setDraft((prev) => ({ ...prev, endDate }))}
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-col gap-2">
+                      <Select
+                        fullWidth
+                        selectedKey={draft.deviceId}
+                        variant="secondary"
+                        onSelectionChange={(key) =>
+                          setDraft((prev) => ({ ...prev, deviceId: String(key ?? "default") }))
+                        }
+                      >
+                        <Label>{t("reminder.channel")}</Label>
+                        <Select.Trigger>
+                          <Select.Value />
+                          <Select.Indicator />
+                        </Select.Trigger>
+                        <Select.Popover>
+                          <ListBox>
+                            <ListBox.Item id="default" textValue={t("reminder.detail.defaultChannel")}>
+                              <div className="flex items-center justify-between gap-2">
+                                <span>{t("reminder.detail.defaultChannel")}</span>
+                                <Chip size="sm" variant="soft">
+                                  {t("channel.default")}
+                                </Chip>
+                              </div>
+                              <ListBox.ItemIndicator />
+                            </ListBox.Item>
+                            {channels.map((channel) => (
+                              <ListBox.Item key={channel.id} id={channel.id} textValue={channel.name}>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="truncate">{channel.name}</span>
+                                  <Chip size="sm" variant="soft">
+                                    {channel.type === "bark" ? "Bark" : "Ntfy"}
+                                  </Chip>
+                                </div>
+                                <ListBox.ItemIndicator />
+                              </ListBox.Item>
+                            ))}
+                          </ListBox>
+                        </Select.Popover>
+                      </Select>
+
+                      {showBarkMissingWarning && (
+                        <Alert status="warning">
+                          <Alert.Indicator />
+                          <Alert.Content>
+                            <Alert.Description>{t("reminder.barkMissing")}</Alert.Description>
+                            <Button
+                              className="mt-2"
+                              size="sm"
+                              variant="outline"
+                              onPress={() => {
+                                onClose();
+                                onOpenChannelSettings();
+                              }}
+                            >
+                              {t("reminder.openSettings")}
+                            </Button>
+                          </Alert.Content>
+                        </Alert>
+                      )}
+                    </div>
+
+                    <Accordion variant="surface">
+                      <Accordion.Item id="advanced">
+                        <Accordion.Heading>
+                          <Accordion.Trigger>
+                            <span className="flex items-center gap-2 text-sm font-medium">
+                              <Glyph name="sliders" size={15} className="text-muted" />
+                              {t("reminder.advanced")}
+                            </span>
+                            <Accordion.Indicator />
+                          </Accordion.Trigger>
+                        </Accordion.Heading>
+                        <Accordion.Panel>
+                          <Accordion.Body className="flex flex-col gap-4 pt-2">
+                            <TimeZonePicker
+                              id="task-timezone"
+                              label={t("reminder.timeZone")}
+                              value={draft.timeZone}
+                              variant="secondary"
+                              onChange={(timeZone) => setDraft((prev) => ({ ...prev, timeZone }))}
+                            />
+
+                            <DateTagInput
+                              dates={draft.skipDates}
+                              label={t("reminder.skipDates")}
+                              variant="secondary"
+                              onChange={(skipDates) => setDraft((prev) => ({ ...prev, skipDates }))}
+                            />
+
+                            {draft.preset === "weekdays" && (
+                              <DateTagInput
+                                dates={draft.includeDates}
+                                label={t("reminder.extraWorkdays")}
+                                variant="secondary"
+                                onChange={(includeDates) =>
+                                  setDraft((prev) => ({ ...prev, includeDates }))
+                                }
+                              />
+                            )}
+
+                            <NumberField
+                              fullWidth
+                              maxValue={525600}
+                              minValue={1}
+                              value={
+                                draft.maxLatenessMinutes ? Number(draft.maxLatenessMinutes) : undefined
+                              }
+                              variant="secondary"
+                              onChange={(val) =>
+                                setDraft((prev) => ({
+                                  ...prev,
+                                  maxLatenessMinutes: Number.isFinite(val) ? String(val) : "",
+                                }))
+                              }
+                            >
+                              <Label>{t("reminder.maxDelay")}</Label>
+                              <NumberField.Group>
+                                <NumberField.DecrementButton />
+                                <NumberField.Input placeholder={t("reminder.detail.unlimited")} />
+                                <NumberField.IncrementButton />
+                              </NumberField.Group>
+                            </NumberField>
+
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                              <TextField
+                                fullWidth
+                                maxLength={100}
+                                value={draft.group}
+                                onChange={(group) => setDraft((prev) => ({ ...prev, group }))}
+                              >
+                                <Label>{t("reminder.notificationGroup")}</Label>
+                                <Input
+                                  placeholder={appSettings.group || t("reminder.useGlobal")}
+                                  variant="secondary"
+                                />
+                              </TextField>
+
+                              <TextField
+                                fullWidth
+                                maxLength={80}
+                                value={draft.sound}
+                                onChange={(sound) => setDraft((prev) => ({ ...prev, sound }))}
+                              >
+                                <Label>{t("reminder.sound")}</Label>
+                                <Input
+                                  placeholder={appSettings.sound || t("reminder.useGlobal")}
+                                  variant="secondary"
+                                />
+                              </TextField>
+                            </div>
+
+                            <TextField
+                              fullWidth
+                              maxLength={300}
+                              value={draft.icon}
+                              onChange={(icon) => setDraft((prev) => ({ ...prev, icon }))}
+                            >
+                              <Label>{t("reminder.detail.icon")}</Label>
+                              <Input
+                                placeholder={appSettings.icon || "https://…"}
+                                type="url"
+                                variant="secondary"
+                              />
+                            </TextField>
+                          </Accordion.Body>
+                        </Accordion.Panel>
+                      </Accordion.Item>
+                    </Accordion>
+                  </div>
+
+                  {/* Right: Live Notification & Schedule Preview */}
+                  <div className="flex min-w-0 flex-col gap-4">
+                    <Surface className="flex flex-col gap-3 rounded-2xl p-4" variant="secondary">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-foreground text-xs font-semibold">
+                          {t("reminder.preview")}
+                        </span>
+                        <Chip size="sm" variant="soft">
+                          {selectedChannel
+                            ? `${selectedChannel.name} (${selectedChannel.type === "bark" ? "Bark" : "Ntfy"})`
+                            : t("reminder.detail.defaultChannel")}
+                        </Chip>
+                      </div>
+
+                      <div className="bg-surface border-border flex flex-col gap-1.5 rounded-xl border p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-accent text-xs font-semibold">
+                            {draft.group.trim() || appSettings.group || "Rubidium"}
+                          </span>
+                          <span className="text-muted text-[11px]">
+                            {draft.sound.trim() || appSettings.sound || t("reminder.globalSettings")}
+                          </span>
+                        </div>
+                        <p className="text-foreground truncate text-sm font-semibold">
+                          {draft.name.trim() || t("reminder.notificationTitle")}
+                        </p>
+                        <p className="text-muted line-clamp-3 text-xs leading-relaxed">
+                          {draft.description.trim() || DEFAULT_REMINDER_BODY}
+                        </p>
+                      </div>
+                    </Surface>
+
+                    <Surface className="flex flex-col gap-3 rounded-2xl p-4" variant="secondary">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-foreground text-xs font-semibold">
+                          {t("reminder.schedulePreview")}
+                        </span>
+                        <span className="text-muted text-[11px]">{displayTimeZone}</span>
+                      </div>
+
+                      {editingTask?.status === "paused" && (
+                        <p className="text-warning text-xs">{t("reminder.noCatchUpOnPause")}</p>
+                      )}
+
+                      {previewLoading ? (
+                        <p className="text-muted py-4 text-center text-xs">
+                          {t("reminder.calculating")}
+                        </p>
+                      ) : previewError ? (
+                        <Alert status="warning">
+                          <Alert.Indicator />
+                          <Alert.Content>
+                            <Alert.Description className="text-xs">{previewError}</Alert.Description>
+                          </Alert.Content>
+                        </Alert>
+                      ) : previewDates.length === 0 ? (
+                        <p className="text-muted py-4 text-center text-xs">
+                          {t("reminder.noOccurrences")}
+                        </p>
+                      ) : (
+                        <ol className="flex flex-col gap-2">
+                          {previewDates.slice(0, 8).map((iso, index) => (
+                            <li
+                              key={`${iso}-${index}`}
+                              className="bg-surface flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs"
+                            >
+                              <span className="text-muted font-mono tabular-nums">
+                                #{index + 1}
+                              </span>
+                              <time className="text-foreground font-medium tabular-nums">
+                                {formatTime(iso, { timeZone: displayTimeZone }, locale)}
+                              </time>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </Surface>
+                  </div>
+                </div>
+              </Drawer.Body>
+
+              <Drawer.Footer className="border-border flex items-center justify-end gap-2 border-t px-6 py-4">
+                <Button variant="outline" onPress={requestClose}>
+                  {t("common.cancel")}
+                </Button>
+                <Button isPending={submitting} type="submit" variant="primary">
+                  {editingTask ? t("reminder.saveChanges") : t("reminder.create")}
+                </Button>
+              </Drawer.Footer>
+            </Form>
+          </Drawer.Dialog>
+        </Drawer.Content>
+      </Drawer.Backdrop>
+
+      <AlertDialog.Backdrop isOpen={confirmDiscard} onOpenChange={setConfirmDiscard}>
+        <AlertDialog.Container size="sm">
+          <AlertDialog.Dialog>
+            <AlertDialog.Header>
+              <AlertDialog.Icon status="warning" />
+              <AlertDialog.Heading>{t("reminder.discardTitle")}</AlertDialog.Heading>
+            </AlertDialog.Header>
+            <AlertDialog.Body>
+              <p className="text-muted text-sm leading-relaxed">
+                {t("reminder.discardDescription")}
+              </p>
+            </AlertDialog.Body>
+            <AlertDialog.Footer>
+              <Button variant="outline" onPress={() => setConfirmDiscard(false)}>
+                {t("common.continueEditing")}
+              </Button>
+              <Button
+                variant="danger"
+                onPress={() => {
+                  setConfirmDiscard(false);
+                  onClose();
+                }}
+              >
+                {t("common.discard")}
+              </Button>
+            </AlertDialog.Footer>
+          </AlertDialog.Dialog>
+        </AlertDialog.Container>
+      </AlertDialog.Backdrop>
+    </>
+  );
 }
