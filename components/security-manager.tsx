@@ -221,9 +221,9 @@ export function SecurityManager({
         </Alert>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         {/* Change Password */}
-        <Card className="flex flex-col gap-4 rounded-2xl p-6">
+        <Card className="gap-4 p-6">
           <Card.Header className="flex flex-col items-start gap-1 p-0">
             <Card.Title className="text-base font-semibold">{t("security.password")}</Card.Title>
             <Card.Description className="text-muted text-xs">
@@ -297,62 +297,60 @@ export function SecurityManager({
         </Card>
 
         {/* API & MCP Integration */}
-        <Card className="flex flex-col justify-between gap-4 rounded-2xl p-6">
-          <div className="flex flex-col gap-4">
-            <Card.Header className="flex flex-col items-start gap-1 p-0">
-              <Card.Title className="text-base font-semibold">
-                {tx("settings.integrationsTitle")}
-              </Card.Title>
-              <Card.Description className="text-muted text-xs">
-                {tx("settings.integrationsDescription")}
-              </Card.Description>
-            </Card.Header>
+        <Card className="gap-4 p-6">
+          <Card.Header className="flex flex-col items-start gap-1 p-0">
+            <Card.Title className="text-base font-semibold">
+              {tx("settings.integrationsTitle")}
+            </Card.Title>
+            <Card.Description className="text-muted text-xs">
+              {tx("settings.integrationsDescription")}
+            </Card.Description>
+          </Card.Header>
 
-            <div className="flex flex-wrap items-center gap-4">
-              <a
-                className="text-link hover:text-foreground inline-flex items-center gap-1.5 text-sm font-medium no-underline"
-                href={API_DOCS_URL}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                <Glyph name="external" size={14} />
-                <span>{t("security.apiDocs")}</span>
-              </a>
-              <a
-                className="text-link hover:text-foreground inline-flex items-center gap-1.5 text-sm font-medium no-underline"
-                href={MCP_DOCS_URL}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                <Glyph name="external" size={14} />
-                <span>{t("security.mcpDocs")}</span>
-              </a>
-            </div>
-
-            {showMcp && (
-              <Surface className="flex flex-col gap-2 rounded-xl p-3.5" variant="secondary">
-                <Label htmlFor="mcp-address-input">{t("security.mcpAddressLabel")}</Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    aria-label={t("security.mcpAddressLabel")}
-                    className="min-w-0 flex-1 font-mono text-xs"
-                    id="mcp-address-input"
-                    readOnly
-                    value={mcpAddress}
-                    variant="primary"
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onPress={() => void copyText(mcpAddress, t("security.mcpCopied"))}
-                  >
-                    <Glyph name="copy" size={14} />
-                    {t("security.copyMcpAddress")}
-                  </Button>
-                </div>
-              </Surface>
-            )}
+          <div className="flex flex-wrap items-center gap-4">
+            <a
+              className="text-link hover:text-foreground inline-flex items-center gap-1.5 text-sm font-medium no-underline"
+              href={API_DOCS_URL}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <Glyph name="external" size={14} />
+              <span>{t("security.apiDocs")}</span>
+            </a>
+            <a
+              className="text-link hover:text-foreground inline-flex items-center gap-1.5 text-sm font-medium no-underline"
+              href={MCP_DOCS_URL}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <Glyph name="external" size={14} />
+              <span>{t("security.mcpDocs")}</span>
+            </a>
           </div>
+
+          {showMcp && (
+            <Surface className="flex flex-col gap-2 rounded-xl p-3.5" variant="secondary">
+              <Label htmlFor="mcp-address-input">{t("security.mcpAddressLabel")}</Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  aria-label={t("security.mcpAddressLabel")}
+                  className="min-w-0 flex-1 font-mono text-xs"
+                  id="mcp-address-input"
+                  readOnly
+                  value={mcpAddress}
+                  variant="primary"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onPress={() => void copyText(mcpAddress, t("security.mcpCopied"))}
+                >
+                  <Glyph name="copy" size={14} />
+                  {t("security.copyMcpAddress")}
+                </Button>
+              </div>
+            </Surface>
+          )}
 
           <div>
             <Button
@@ -411,7 +409,7 @@ export function SecurityManager({
         )}
 
         <Form
-          className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1.2fr_auto_11rem_auto]"
+          className="grid grid-cols-1 items-end gap-3 md:grid-cols-[minmax(0,1.4fr)_auto_10rem_auto]"
           onSubmit={handleCreateToken}
         >
           <TextField fullWidth isRequired maxLength={80} value={tokenName} onChange={setTokenName}>
@@ -419,11 +417,11 @@ export function SecurityManager({
             <Input placeholder="MCP Client" variant="secondary" />
           </TextField>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1">
             <Label>{t("security.permission")}</Label>
             <Segment
+              className="rb-segment-h9"
               selectedKey={tokenScope}
-              size="sm"
               onSelectionChange={(key) => setTokenScope(String(key) as "read" | "write")}
             >
               <Segment.Item id="read">{t("security.readOnly")}</Segment.Item>
@@ -453,7 +451,7 @@ export function SecurityManager({
           </Button>
         </Form>
 
-        <Description className="text-muted -mt-2 text-xs">{t("security.expiryHelp")}</Description>
+        <Description className="text-muted text-xs">{t("security.expiryHelp")}</Description>
 
         {loading && !data ? (
           <Skeleton className="h-24 w-full rounded-xl" />
@@ -523,18 +521,11 @@ export function SecurityManager({
 
       {/* Active Browser Sessions */}
       <Card className="flex flex-col gap-4 rounded-2xl p-6">
-        <Card.Header className="flex flex-row items-center justify-between gap-3 p-0">
-          <div>
-            <Card.Title className="text-base font-semibold">{t("security.sessions")}</Card.Title>
-            <Card.Description className="text-muted text-xs">
-              {tx("settings.sessionsDescription")}
-            </Card.Description>
-          </div>
-          {data && (
-            <Chip size="sm" variant="soft">
-              <Chip.Label className="tabular-nums">{data.sessionPagination.total}</Chip.Label>
-            </Chip>
-          )}
+        <Card.Header className="flex flex-col items-start gap-1 p-0">
+          <Card.Title className="text-base font-semibold">{t("security.sessions")}</Card.Title>
+          <Card.Description className="text-muted text-xs">
+            {tx("settings.sessionsDescription")}
+          </Card.Description>
         </Card.Header>
 
         {loading && !data ? (

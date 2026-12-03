@@ -234,39 +234,36 @@ export function ChannelManager() {
             const missingBarkKey = channel.type === "bark" && !channel.credentialConfigured;
 
             return (
-              <Card key={channel.id} className="flex flex-col justify-between gap-4 rounded-2xl p-5">
-                <div className="flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
+              <Card key={channel.id} className="justify-between gap-4 p-5">
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <span className="bg-accent-soft text-accent inline-grid size-8 shrink-0 place-items-center rounded-xl">
                         <Glyph name="send" size={15} />
                       </span>
-                      <h3 className="text-foreground truncate text-sm font-semibold">
-                        {channel.name}
-                      </h3>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h3 className="text-foreground truncate text-sm font-semibold">
+                            {channel.name}
+                          </h3>
+                          {channel.isDefault && (
+                            <Chip color="accent" size="sm" variant="soft">
+                              {t("channel.default")}
+                            </Chip>
+                          )}
+                        </div>
+                        <span className="text-muted block truncate font-mono text-xs">
+                          {channel.endpoint}
+                          {channel.type === "ntfy" && channel.topic ? ` · ${channel.topic}` : ""}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                      <Chip size="sm" variant="soft">
-                        {channel.type === "bark" ? "Bark" : "Ntfy"}
-                      </Chip>
-                      {channel.isDefault && (
-                        <Chip color="accent" size="sm" variant="soft">
-                          {t("channel.default")}
-                        </Chip>
-                      )}
-                    </div>
+                    <Chip className="shrink-0" size="sm" variant="soft">
+                      {channel.type === "bark" ? "Bark" : "Ntfy"}
+                    </Chip>
                   </div>
 
-                  <div className="text-muted flex flex-col gap-1 text-xs">
-                    <span className="truncate font-mono">{channel.endpoint}</span>
-                    {channel.type === "ntfy" && channel.topic && (
-                      <span>
-                        {t("channel.topic")}: <code className="text-foreground">{channel.topic}</code>
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {missingBarkKey ? (
                       <Chip color="warning" size="sm" variant="soft">
                         {t("channel.missingKey")}

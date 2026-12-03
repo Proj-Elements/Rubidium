@@ -147,15 +147,16 @@ function SettingsPageInner() {
   const displayTimeZone = settings.displayTimeZone || SCHEDULE_TIME_ZONE;
 
   return (
-    <div className="flex flex-col gap-6 pt-2">
+    <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1">
         <h1 className="text-foreground text-2xl font-bold tracking-tight">{t("page.settings")}</h1>
         <p className="text-muted text-sm">{tx("settings.subtitle")}</p>
       </header>
 
       <Tabs
+        className="rb-settings-tabs"
         selectedKey={activeTab}
-        variant="primary"
+        variant="secondary"
         onSelectionChange={(key) => {
           const next = String(key) as SettingsTab;
           if (next === activeTab) return;
@@ -166,7 +167,7 @@ function SettingsPageInner() {
           });
         }}
       >
-        <Tabs.ListContainer className="overflow-x-auto">
+        <Tabs.ListContainer>
           <Tabs.List aria-label={t("settings.category")}>
             <Tabs.Tab id="channels">
               {tx("settings.tabChannels")}
@@ -187,11 +188,11 @@ function SettingsPageInner() {
           </Tabs.List>
         </Tabs.ListContainer>
 
-        <Tabs.Panel className="pt-6" id="channels">
+        <Tabs.Panel className="px-0 pt-5" id="channels">
           <ChannelManager />
         </Tabs.Panel>
 
-        <Tabs.Panel className="pt-6" id="preferences">
+        <Tabs.Panel className="px-0 pt-5" id="preferences">
           {loadError ? (
             <Alert status="danger">
               <Alert.Indicator />
@@ -221,9 +222,9 @@ function SettingsPageInner() {
                 </Alert>
               )}
 
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
                 {/* Notification Preferences */}
-                <Card className="flex flex-col gap-4 rounded-2xl p-6">
+                <Card className="gap-5 p-6">
                   <Card.Header className="flex flex-col items-start gap-1 p-0">
                     <Card.Title className="text-base font-semibold">
                       {t("settings.preferences")}
@@ -261,10 +262,10 @@ function SettingsPageInner() {
                       <Input variant="secondary" />
                     </TextField>
 
-                    <Accordion variant="surface">
+                    <Accordion variant="default">
                       <Accordion.Item id="more-options">
                         <Accordion.Heading>
-                          <Accordion.Trigger>
+                          <Accordion.Trigger className="px-0">
                             <span className="text-sm font-medium">
                               {t("settings.moreOptions")}
                             </span>
@@ -272,7 +273,7 @@ function SettingsPageInner() {
                           </Accordion.Trigger>
                         </Accordion.Heading>
                         <Accordion.Panel>
-                          <Accordion.Body className="flex flex-col gap-3 pt-2">
+                          <Accordion.Body className="flex flex-col gap-3 px-0 pt-2">
                             <TextField
                               fullWidth
                               maxLength={100}
@@ -280,7 +281,7 @@ function SettingsPageInner() {
                               onChange={(group) => setSettings((prev) => ({ ...prev, group }))}
                             >
                               <Label>{t("settings.defaultGroup")}</Label>
-                              <Input variant="secondary" />
+                              <Input placeholder="Rubidium" variant="secondary" />
                             </TextField>
 
                             <TextField
@@ -290,7 +291,7 @@ function SettingsPageInner() {
                               onChange={(sound) => setSettings((prev) => ({ ...prev, sound }))}
                             >
                               <Label>{t("settings.defaultSound")}</Label>
-                              <Input variant="secondary" />
+                              <Input placeholder="1107" variant="secondary" />
                             </TextField>
 
                             <TextField
@@ -311,7 +312,7 @@ function SettingsPageInner() {
                       </Accordion.Item>
                     </Accordion>
 
-                    <div className="pt-1">
+                    <div>
                       <Button
                         isPending={savingPreferences}
                         size="sm"
@@ -325,26 +326,26 @@ function SettingsPageInner() {
                 </Card>
 
                 {/* History Maintenance */}
-                <Card className="flex flex-col justify-between gap-5 rounded-2xl p-6">
-                  <div className="flex flex-col gap-4">
-                    <Card.Header className="flex flex-col items-start gap-1 p-0">
-                      <Card.Title className="text-base font-semibold">
-                        {tx("settings.maintenanceTitle")}
-                      </Card.Title>
-                      <Card.Description className="text-muted text-xs">
-                        {tx("settings.maintenanceDescription")}
-                      </Card.Description>
-                    </Card.Header>
+                <Card className="gap-5 p-6">
+                  <Card.Header className="flex flex-col items-start gap-1 p-0">
+                    <Card.Title className="text-base font-semibold">
+                      {tx("settings.maintenanceTitle")}
+                    </Card.Title>
+                    <Card.Description className="text-muted text-xs">
+                      {tx("settings.maintenanceDescription")}
+                    </Card.Description>
+                  </Card.Header>
 
-                    <Form
-                      className="flex flex-col gap-4"
-                      onSubmit={(event: FormEvent) => {
-                        event.preventDefault();
-                        void saveSettings("retention");
-                      }}
-                    >
+                  <Form
+                    className="flex flex-col gap-4"
+                    onSubmit={(event: FormEvent) => {
+                      event.preventDefault();
+                      void saveSettings("retention");
+                    }}
+                  >
+                    <div className="flex flex-wrap items-end gap-3">
                       <NumberField
-                        className="w-48"
+                        className="w-40"
                         maxValue={36500}
                         minValue={0}
                         value={settings.historyRetentionDays}
@@ -364,30 +365,31 @@ function SettingsPageInner() {
                         </NumberField.Group>
                       </NumberField>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          isPending={savingRetention}
-                          size="sm"
-                          type="submit"
-                          variant="primary"
-                        >
-                          {t("settings.saveRetention")}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="danger-soft"
-                          onPress={() => setConfirmCleanOpen(true)}
-                        >
-                          <Glyph name="trash" size={14} />
-                          {t("settings.cleanOld")}
-                        </Button>
-                      </div>
-                    </Form>
-                  </div>
+                      <Button
+                        isPending={savingRetention}
+                        size="md"
+                        type="submit"
+                        variant="primary"
+                      >
+                        {t("settings.saveRetention")}
+                      </Button>
+                    </div>
+
+                    <div>
+                      <Button
+                        size="sm"
+                        variant="danger-soft"
+                        onPress={() => setConfirmCleanOpen(true)}
+                      >
+                        <Glyph name="trash" size={14} />
+                        {t("settings.cleanOld")}
+                      </Button>
+                    </div>
+                  </Form>
 
                   {dataDir && (
                     <Surface className="flex items-center gap-3 rounded-xl p-3.5" variant="secondary">
-                      <Glyph name="database" size={16} className="text-muted" />
+                      <Glyph name="database" size={16} className="text-muted shrink-0" />
                       <div className="min-w-0">
                         <div className="text-muted text-xs">{tx("settings.dataDirLabel")}</div>
                         <code className="text-foreground block truncate font-mono text-xs">
@@ -402,11 +404,11 @@ function SettingsPageInner() {
           )}
         </Tabs.Panel>
 
-        <Tabs.Panel className="pt-6" id="security">
+        <Tabs.Panel className="px-0 pt-5" id="security">
           <SecurityManager displayTimeZone={displayTimeZone} />
         </Tabs.Panel>
 
-        <Tabs.Panel className="pt-6" id="transfer">
+        <Tabs.Panel className="px-0 pt-5" id="transfer">
           <DataTransfer displayTimeZone={displayTimeZone} />
         </Tabs.Panel>
       </Tabs>

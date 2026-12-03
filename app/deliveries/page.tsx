@@ -6,6 +6,7 @@ import {
   Alert,
   AlertDialog,
   Button,
+  Card,
   Chip,
   Dropdown,
   Label,
@@ -329,8 +330,7 @@ function DeliveriesPageInner() {
         id: "actions",
         header: "",
         align: "end",
-        pinned: "end",
-        width: 56,
+        width: 64,
         cell: (delivery) => renderRowMenu(delivery),
       },
     ],
@@ -338,19 +338,12 @@ function DeliveriesPageInner() {
   );
 
   return (
-    <div className="flex flex-col gap-6 pt-2">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-foreground text-2xl font-bold tracking-tight">
-            {t("page.deliveries")}
-          </h1>
-          <p className="text-muted text-sm">{tx("deliveries.subtitle")}</p>
-        </div>
-        {data && (
-          <Chip size="sm" variant="soft">
-            <Chip.Label className="tabular-nums">{data.total}</Chip.Label>
-          </Chip>
-        )}
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-foreground text-2xl font-bold tracking-tight">
+          {t("page.deliveries")}
+        </h1>
+        <p className="text-muted text-sm">{tx("deliveries.subtitle")}</p>
       </header>
 
       {/* Filter & Search Toolbar */}
@@ -444,33 +437,35 @@ function DeliveriesPageInner() {
           <Skeleton className="h-14 w-full rounded-xl" />
         </div>
       ) : deliveries.length === 0 ? (
-        <EmptyState size="md">
-          <EmptyState.Header>
-            <EmptyState.Media variant="icon">
-              <Glyph name={hasFilters ? "search" : "inbox"} size={22} />
-            </EmptyState.Media>
-            <EmptyState.Title>
-              {hasFilters ? t("delivery.noMatching") : t("delivery.empty")}
-            </EmptyState.Title>
-            <EmptyState.Description>{tx("deliveries.subtitle")}</EmptyState.Description>
-          </EmptyState.Header>
-          {hasFilters && (
-            <EmptyState.Content>
-              <Button
-                size="sm"
-                variant="outline"
-                onPress={() => {
-                  setSearchInput("");
-                  setDebouncedQuery("");
-                  setStatusFilter("all");
-                  setPage(1);
-                }}
-              >
-                {t("taskStatus.clearFilters")}
-              </Button>
-            </EmptyState.Content>
-          )}
-        </EmptyState>
+        <Card className="p-8">
+          <EmptyState size="md">
+            <EmptyState.Header>
+              <EmptyState.Media variant="icon">
+                <Glyph name={hasFilters ? "search" : "inbox"} size={22} />
+              </EmptyState.Media>
+              <EmptyState.Title>
+                {hasFilters ? t("delivery.noMatching") : t("delivery.empty")}
+              </EmptyState.Title>
+              <EmptyState.Description>{tx("deliveries.subtitle")}</EmptyState.Description>
+            </EmptyState.Header>
+            {hasFilters && (
+              <EmptyState.Content>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onPress={() => {
+                    setSearchInput("");
+                    setDebouncedQuery("");
+                    setStatusFilter("all");
+                    setPage(1);
+                  }}
+                >
+                  {t("taskStatus.clearFilters")}
+                </Button>
+              </EmptyState.Content>
+            )}
+          </EmptyState>
+        </Card>
       ) : (
         <>
           <div className="hidden md:block">

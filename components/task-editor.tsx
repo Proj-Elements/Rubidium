@@ -19,6 +19,8 @@ import {
   Surface,
   TextArea,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   toast,
 } from "@heroui/react";
 import { Segment } from "@heroui-pro/react";
@@ -416,7 +418,7 @@ function TaskEditorInner({
 
             <Form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
               <Drawer.Body className="flex-1 overflow-y-auto px-6 py-5">
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.25fr_0.9fr]">
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(17rem,0.9fr)]">
                   {/* Left: Main Configuration */}
                   <div className="flex min-w-0 flex-col gap-5">
                     {submitError && (
@@ -485,7 +487,7 @@ function TaskEditorInner({
                             })}
                           </span>
                         </div>
-                        <ProgressBar.Track>
+                        <ProgressBar.Track className="h-1">
                           <ProgressBar.Fill />
                         </ProgressBar.Track>
                       </ProgressBar>
@@ -509,30 +511,39 @@ function TaskEditorInner({
 
                     <div className="flex flex-col gap-2">
                       <Label>{t("reminder.repeat")}</Label>
-                      <div className="overflow-x-auto pb-1">
-                        <Segment
-                          selectedKey={draft.preset}
-                          size="sm"
-                          onSelectionChange={(key) => {
-                            const preset = String(key) as RecurrencePreset;
-                            setDraft((prev) => ({
-                              ...prev,
-                              preset,
-                              cron:
-                                preset === "custom"
-                                  ? prev.cron
-                                  : clientPresetCron(preset, prev.wallStart) || prev.cron,
-                              includeDates: preset === "weekdays" ? prev.includeDates : [],
-                            }));
-                          }}
-                        >
-                          {PRESETS.map((preset) => (
-                            <Segment.Item key={preset} id={preset}>
-                              {t(`preset.${preset}`)}
-                            </Segment.Item>
-                          ))}
-                        </Segment>
-                      </div>
+                      <ToggleButtonGroup
+                        disallowEmptySelection
+                        isDetached
+                        aria-label={t("reminder.repeat")}
+                        className="grid w-full grid-cols-3 gap-1.5"
+                        selectedKeys={[draft.preset]}
+                        selectionMode="single"
+                        onSelectionChange={(keys) => {
+                          const selected = keys.values().next().value;
+                          if (typeof selected !== "string") return;
+                          const preset = selected as RecurrencePreset;
+                          setDraft((prev) => ({
+                            ...prev,
+                            preset,
+                            cron:
+                              preset === "custom"
+                                ? prev.cron
+                                : clientPresetCron(preset, prev.wallStart) || prev.cron,
+                            includeDates: preset === "weekdays" ? prev.includeDates : [],
+                          }));
+                        }}
+                      >
+                        {PRESETS.map((preset) => (
+                          <ToggleButton
+                            key={preset}
+                            className="h-9 w-full min-w-0 justify-center rounded-xl px-2 text-xs font-medium"
+                            id={preset}
+                            variant="default"
+                          >
+                            {t(`preset.${preset}`)}
+                          </ToggleButton>
+                        ))}
+                      </ToggleButtonGroup>
                     </div>
 
                     {draft.preset === "custom" ? (
@@ -665,10 +676,10 @@ function TaskEditorInner({
                       )}
                     </div>
 
-                    <Accordion variant="surface">
+                    <Accordion variant="default">
                       <Accordion.Item id="advanced">
                         <Accordion.Heading>
-                          <Accordion.Trigger>
+                          <Accordion.Trigger className="px-0">
                             <span className="flex items-center gap-2 text-sm font-medium">
                               <Glyph name="sliders" size={15} className="text-muted" />
                               {t("reminder.advanced")}
@@ -677,7 +688,7 @@ function TaskEditorInner({
                           </Accordion.Trigger>
                         </Accordion.Heading>
                         <Accordion.Panel>
-                          <Accordion.Body className="flex flex-col gap-4 pt-2">
+                          <Accordion.Body className="flex flex-col gap-4 px-0 pt-2">
                             <TimeZonePicker
                               id="task-timezone"
                               label={t("reminder.timeZone")}
@@ -776,9 +787,9 @@ function TaskEditorInner({
 
                   {/* Right: Live Notification & Schedule Preview */}
                   <div className="flex min-w-0 flex-col gap-4">
-                    <Surface className="flex flex-col gap-3 rounded-2xl p-4" variant="secondary">
+                    <Surface className="flex flex-col gap-2.5 rounded-2xl p-4" variant="secondary">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-foreground text-xs font-semibold">
+                        <span className="text-muted text-xs font-medium">
                           {t("reminder.preview")}
                         </span>
                         <Chip size="sm" variant="soft">
@@ -788,22 +799,20 @@ function TaskEditorInner({
                         </Chip>
                       </div>
 
-                      <div className="bg-surface border-border flex flex-col gap-1.5 rounded-xl border p-3.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-accent text-xs font-semibold">
-                            {draft.group.trim() || appSettings.group || "Rubidium"}
-                          </span>
-                          <span className="text-muted text-[11px]">
-                            {draft.sound.trim() || appSettings.sound || t("reminder.globalSettings")}
-                          </span>
-                        </div>
-                        <p className="text-foreground truncate text-sm font-semibold">
-                          {draft.name.trim() || t("reminder.notificationTitle")}
-                        </p>
-                        <p className="text-muted line-clamp-3 text-xs leading-relaxed">
-                          {draft.description.trim() || DEFAULT_REMINDER_BODY}
-                        </p>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-accent text-xs font-semibold">
+                          {draft.group.trim() || appSettings.group || "Rubidium"}
+                        </span>
+                        <span className="text-muted text-[11px]">
+                          {draft.sound.trim() || appSettings.sound || t("reminder.globalSettings")}
+                        </span>
                       </div>
+                      <p className="text-foreground truncate text-sm font-semibold">
+                        {draft.name.trim() || t("reminder.notificationTitle")}
+                      </p>
+                      <p className="text-muted line-clamp-3 text-xs leading-relaxed">
+                        {draft.description.trim() || DEFAULT_REMINDER_BODY}
+                      </p>
                     </Surface>
 
                     <Surface className="flex flex-col gap-3 rounded-2xl p-4" variant="secondary">
@@ -836,11 +845,11 @@ function TaskEditorInner({
                           {t("reminder.noOccurrences")}
                         </p>
                       ) : (
-                        <ol className="flex flex-col gap-2">
+                        <ol className="divide-separator/70 flex flex-col divide-y">
                           {effectivePreviewDates.slice(0, 8).map((iso, index) => (
                             <li
                               key={`${iso}-${index}`}
-                              className="bg-surface flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs"
+                              className="flex items-center justify-between gap-2 py-2 text-xs first:pt-0 last:pb-0"
                             >
                               <span className="text-muted font-mono tabular-nums">
                                 #{index + 1}

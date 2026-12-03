@@ -6,6 +6,7 @@ import {
   Alert,
   AlertDialog,
   Button,
+  Card,
   Chip,
   Dropdown,
   Label,
@@ -394,12 +395,14 @@ function TasksPageInner() {
         header: tx("tasks.scheduleSummary"),
         minWidth: 165,
         cell: (task) => (
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
-              <Chip size="sm" variant="soft">
+              <span className="text-foreground text-xs font-medium">
                 {t(`preset.${task.preset}`)}
-              </Chip>
-              <code className="text-muted font-mono text-xs">{task.cron}</code>
+              </span>
+              {task.preset === "custom" && (
+                <code className="text-muted font-mono text-[11px]">{task.cron}</code>
+              )}
             </div>
             <span className="text-muted text-[11px]">{task.timeZone}</span>
           </div>
@@ -457,8 +460,7 @@ function TasksPageInner() {
         id: "actions",
         header: "",
         align: "end",
-        pinned: "end",
-        width: 56,
+        width: 64,
         cell: (task) => renderRowMenu(task),
       },
     ],
@@ -466,64 +468,59 @@ function TasksPageInner() {
   );
 
   const emptyBlock = (
-    <EmptyState size="md">
-      <EmptyState.Header>
-        <EmptyState.Media variant="icon">
-          <Glyph name={hasFilters ? "search" : "bell"} size={22} />
-        </EmptyState.Media>
-        <EmptyState.Title>
-          {hasFilters ? t("taskStatus.noMatching") : t("taskStatus.empty")}
-        </EmptyState.Title>
-        <EmptyState.Description>{tx("tasks.subtitle")}</EmptyState.Description>
-      </EmptyState.Header>
-      <EmptyState.Content>
-        {hasFilters ? (
-          <Button
-            size="sm"
-            variant="outline"
-            onPress={() => {
-              setSearchInput("");
-              setDebouncedQuery("");
-              setStatusFilter("all");
-              setPage(1);
-            }}
-          >
-            {t("taskStatus.clearFilters")}
-          </Button>
-        ) : (
-          <Button size="sm" variant="primary" onPress={openNewReminder}>
-            <Glyph name="plus" size={14} />
-            {t("nav.newReminder")}
-          </Button>
-        )}
-      </EmptyState.Content>
-    </EmptyState>
+    <Card className="p-8">
+      <EmptyState size="md">
+        <EmptyState.Header>
+          <EmptyState.Media variant="icon">
+            <Glyph name={hasFilters ? "search" : "bell"} size={22} />
+          </EmptyState.Media>
+          <EmptyState.Title>
+            {hasFilters ? t("taskStatus.noMatching") : t("taskStatus.empty")}
+          </EmptyState.Title>
+          <EmptyState.Description>{tx("tasks.subtitle")}</EmptyState.Description>
+        </EmptyState.Header>
+        <EmptyState.Content>
+          {hasFilters ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() => {
+                setSearchInput("");
+                setDebouncedQuery("");
+                setStatusFilter("all");
+                setPage(1);
+              }}
+            >
+              {t("taskStatus.clearFilters")}
+            </Button>
+          ) : (
+            <Button size="sm" variant="primary" onPress={openNewReminder}>
+              <Glyph name="plus" size={14} />
+              {t("nav.newReminder")}
+            </Button>
+          )}
+        </EmptyState.Content>
+      </EmptyState>
+    </Card>
   );
 
   return (
-    <div className="flex flex-col gap-6 pt-2">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-foreground text-2xl font-bold tracking-tight">
-            {t("page.reminders")}
-          </h1>
-          <p className="text-muted text-sm">{tx("tasks.subtitle")}</p>
-        </div>
-        {data && (
-          <Chip size="sm" variant="soft">
-            <Chip.Label className="tabular-nums">{data.total}</Chip.Label>
-          </Chip>
-        )}
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-foreground text-2xl font-bold tracking-tight">
+          {t("page.reminders")}
+        </h1>
+        <p className="text-muted text-sm">{tx("tasks.subtitle")}</p>
       </header>
 
       {/* Filter & Search Toolbar */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="hidden overflow-x-auto sm:block">
+          <div className="hidden sm:block">
             <Segment
               aria-label={t("taskStatus.filter")}
+              className="rb-segment-h9"
               selectedKey={statusFilter}
-              size="sm"
               onSelectionChange={(key) => {
                 setStatusFilter(String(key) as StatusFilter);
                 setPage(1);
