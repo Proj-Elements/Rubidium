@@ -17,6 +17,29 @@ test("reminder channel picker renders the default channel once after loading", a
   await expect(page.getByRole("option", { name: /主要通知/ })).toHaveCount(1);
 });
 
+test("opening channel settings and cancelling navigation preserves the reminder draft", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  await page.goto("/tasks");
+  await page.getByRole("button", { name: "新建提醒", exact: true }).first().click();
+  const editor = page.getByRole("dialog", { name: "新建提醒", exact: true });
+  await editor.getByLabel("提醒名称", { exact: true }).fill("Draft retained through channel settings");
+
+  const openSettings = editor.getByRole("button", { name: "前往设置", exact: true });
+  await expect(openSettings).toBeVisible();
+  await openSettings.click();
+  const confirmation = page.getByRole("alertdialog", { name: "放弃尚未保存的修改？", exact: true });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole("button", { name: "继续编辑", exact: true }).click();
+  await expect(editor.getByLabel("提醒名称", { exact: true })).toHaveValue("Draft retained through channel settings");
+
+  await openSettings.click();
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole("button", { name: "离开页面", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\?tab=channels$/);
+  await expect(editor).toBeHidden();
+});
+
 test("editing and duplicating a reminder preserve its notification icon", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await login(page);

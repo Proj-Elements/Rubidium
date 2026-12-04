@@ -163,9 +163,10 @@ function WorkspaceInner({ children }: { children: ReactNode }) {
       <TaskEditor
         editorState={editorState}
         onClose={() => setEditorState(null)}
-        onOpenChannelSettings={() =>
-          guardNavigation(() => router.push("/settings?tab=channels"))
-        }
+        onOpenChannelSettings={() => guardNavigation(() => {
+          setEditorState(null);
+          router.push("/settings?tab=channels");
+        })}
         onSaved={notifyChange}
       />
 
