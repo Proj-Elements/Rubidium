@@ -674,13 +674,6 @@ export default function OverviewPage() {
         isOpen={agendaOpen}
         selectedDate={selectedDay === "all" ? null : selectedDay}
         onClose={() => setAgendaOpen(false)}
-        onSelectTask={(taskId) => {
-          const found = taskMap.get(taskId);
-          if (found) {
-            setAgendaOpen(false);
-            openReminderDetails(found);
-          }
-        }}
       />
     </div>
   );

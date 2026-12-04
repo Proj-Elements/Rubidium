@@ -139,7 +139,20 @@ test("browser selection covers task and history contracts without unrelated glob
   assert.equal(tasks.includes("tests/browser/favicon.spec.ts"), false);
   assert.ok(selectBrowserTests(["app/api/deliveries/route.ts"]).includes("tests/browser/history-contracts.spec.ts"));
   for (const route of ["app/api/overview/route.ts", "app/api/upcoming/route.ts"]) {
-    assert.deepEqual(selectBrowserTests([route]), ["tests/browser/scheduling-contracts.spec.ts", "tests/browser/workspace.spec.ts"]);
+    assert.deepEqual(selectBrowserTests([route]), ["tests/browser/agenda-contracts.spec.ts", "tests/browser/scheduling-contracts.spec.ts", "tests/browser/workspace.spec.ts"]);
+  }
+});
+
+test("agenda lookup changes select API and full-agenda interaction checks", () => {
+  assert.ok(selectChecks(["app/api/tasks/[id]/route.ts"]).tests.includes("tests/api.test.ts"));
+  for (const file of [
+    "app/api/tasks/[id]/route.ts", "app/api/overview/route.ts", "app/api/upcoming/route.ts", "app/page.tsx",
+    "components/agenda-details.tsx", "components/reminder-details.tsx", "components/workspace.tsx", "components/workspace-context.tsx",
+    "lib/contracts.ts", "lib/types.ts", "lib/ui.ts", "tests/browser/agenda-contracts.spec.ts",
+  ]) assert.ok(selectBrowserTests([file]).includes("tests/browser/agenda-contracts.spec.ts"), file);
+  assert.ok(selectBrowserTests(["components/agenda-details.tsx"]).includes("tests/browser/workspace.spec.ts"));
+  for (const file of ["app/api/channels/route.ts", "components/theme-provider.tsx", "README.md"]) {
+    assert.equal(selectBrowserTests([file]).includes("tests/browser/agenda-contracts.spec.ts"), false, file);
   }
 });
 

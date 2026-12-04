@@ -9,6 +9,14 @@ export const dynamic = "force-dynamic";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
+export const GET = apiRoute(async (request: Request, context: RouteContext): Promise<NextResponse> => {
+  if (!requestIsAuthorized(request)) return jsonError("未授权", 401);
+  const { id } = await context.params;
+  if (!id || id.length > 100) return jsonError("任务 ID 无效", 400);
+  const task = getTask(id);
+  return task ? NextResponse.json({ task }) : jsonError("任务不存在", 404);
+});
+
 export const PUT = apiRoute(async (request: Request, context: RouteContext): Promise<NextResponse> => {
   if (!requestIsAuthorized(request)) return jsonError("未授权", 401);
   const blocked = requireSameOriginMutation(request);

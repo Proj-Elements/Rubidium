@@ -2,11 +2,12 @@
 
 import { Alert, Button, Chip, Drawer, Spinner } from "@heroui/react";
 import { EmptyState, ListView } from "@heroui-pro/react";
-import { useEffect, useState } from "react";
-import { SCHEDULE_TIME_ZONE } from "@/lib/types";
+import { useEffect, useRef, useState } from "react";
+import { SCHEDULE_TIME_ZONE, type Task } from "@/lib/types";
 import { api, clockTime, errorMessage, formatTime } from "@/lib/ui";
 import { Glyph } from "./icons";
 import { useTranslations } from "./locale-provider";
+import { useWorkspace } from "./workspace-context";
 
 interface UpcomingItem {
   taskId: string;
@@ -27,16 +28,18 @@ export function AgendaDetails({
   selectedDate,
   displayTimeZone = SCHEDULE_TIME_ZONE,
   onClose,
-  onSelectTask,
 }: {
   isOpen: boolean;
   selectedDate: string | null;
   displayTimeZone?: string;
   onClose: () => void;
-  onSelectTask: (taskId: string) => void;
 }) {
   const { locale, t } = useTranslations();
+  const { openReminderDetails } = useWorkspace();
   const scopeKey = `${isOpen}:${selectedDate ?? "all"}`;
+  const taskLookup = useRef<AbortController | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [taskLookupError, setTaskLookupError] = useState("");
   const [cursorState, setCursorState] = useState<{ scope: string; history: CursorEntry[] }>({
     scope: scopeKey,
     history: [null],
@@ -52,6 +55,40 @@ export function AgendaDetails({
     data: UpcomingResponse | null;
     error: string;
   }>({ key: "", data: null, error: "" });
+
+  function closeAgenda() {
+    taskLookup.current?.abort();
+    taskLookup.current = null;
+    setSelectedTaskId(null);
+    setTaskLookupError("");
+    onClose();
+  }
+
+  async function selectTask(taskId: string) {
+    taskLookup.current?.abort();
+    const controller = new AbortController();
+    taskLookup.current = controller;
+    setSelectedTaskId(taskId);
+    setTaskLookupError("");
+    try {
+      const { task } = await api<{ task: Task }>(`/api/tasks/${encodeURIComponent(taskId)}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      openReminderDetails(task);
+      closeAgenda();
+    } catch (error) {
+      if (!controller.signal.aborted) setTaskLookupError(errorMessage(error, locale));
+    } finally {
+      if (taskLookup.current === controller) {
+        taskLookup.current = null;
+        setSelectedTaskId(null);
+      }
+    }
+  }
+
+  useEffect(() => () => {
+    taskLookup.current?.abort();
+    taskLookup.current = null;
+  }, [isOpen, selectedDate]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -77,7 +114,7 @@ export function AgendaDetails({
     return () => controller.abort();
   }, [isOpen, selectedDate, currentCursor, locale, requestKey]);
 
-  const loading = isOpen && fetchState.key !== requestKey;
+  const loading = isOpen && (fetchState.key !== requestKey || selectedTaskId !== null);
   const data = fetchState.key === requestKey ? fetchState.data : null;
   const error = fetchState.key === requestKey ? fetchState.error : "";
 
@@ -85,7 +122,7 @@ export function AgendaDetails({
     <Drawer.Backdrop
       isOpen={isOpen}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) closeAgenda();
       }}
     >
       <Drawer.Content placement="right">
@@ -97,7 +134,7 @@ export function AgendaDetails({
               className="rb-drawer-close shrink-0"
               size="sm"
               variant="ghost"
-              onPress={onClose}
+              onPress={closeAgenda}
             >
               <Glyph name="close" size={15} />
             </Button>
@@ -114,6 +151,14 @@ export function AgendaDetails({
           </Drawer.Header>
 
           <Drawer.Body className="flex-1 overflow-y-auto">
+            {taskLookupError && (
+              <Alert status="danger">
+                <Alert.Indicator />
+                <Alert.Content>
+                  <Alert.Description>{taskLookupError}</Alert.Description>
+                </Alert.Content>
+              </Alert>
+            )}
             {loading ? (
               <div className="flex items-center justify-center gap-2 py-12 text-sm">
                 <Spinner size="sm" />
@@ -145,10 +190,11 @@ export function AgendaDetails({
                 selectionMode="none"
                 variant="secondary"
                 onAction={(key) => {
+                  if (selectedTaskId) return;
                   const found = data.items.find(
                     (item, idx) => `${item.taskId}-${item.occurrenceAt}-${idx}` === String(key),
                   );
-                  if (found) onSelectTask(found.taskId);
+                  if (found) void selectTask(found.taskId);
                 }}
               >
                 {(item) => (

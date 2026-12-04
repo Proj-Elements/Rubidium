@@ -41,6 +41,7 @@ const rules = [
 const browserRules = [
   [/^lib\/auth\.ts$|^app\/api\/session\//, ["setup", "logout"]],
   [/^app\/api\/(?:overview|upcoming)\//, ["workspace", "scheduling-contracts"]],
+  [/^app\/api\/(?:overview|upcoming|tasks\/\[id\])\/route\.ts$|^app\/page\.tsx$|^components\/(?:agenda-details|reminder-details|workspace|workspace-context)\.tsx$|^lib\/(?:contracts|types|ui)\.ts$/, ["agenda-contracts", "workspace"]],
   [/^app\/(?:api\/)?tasks\/|^components\/(?:task-editor|calendar-field|time-zone-picker|use-unsaved|unsaved-navigation-dialog)\.tsx?$/, ["workspace", "scheduling-contracts"]],
   [/^app\/(?:api\/)?deliveries\//, ["workspace", "history-contracts"]],
   [/^app\/api\/data\/|^lib\/data-transfer\.ts$|^components\/data-transfer\.tsx$/, ["data-transfer"]],

@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import type { Dashboard, Task } from "../lib/types";
+import { validApiPayload } from "../lib/ui";
 
 const directory = mkdtempSync(join(tmpdir(), "barker-api-"));
 process.env.RUBIDIUM_DATA_DIR = directory;
@@ -110,6 +112,72 @@ test("settings contain preferences only and never channel credentials", async ()
   const payload = await (await settings.GET(request("/api/settings"))).json();
   assert.deepEqual(payload.settings, value);
   for (const key of ["endpoint", "deviceKey", "deviceKeyConfigured"]) assert.equal(key in payload.settings || key in payload, false);
+});
+
+test("single task reads require data authorization and return complete or missing tasks", async () => {
+  const created = database.createTask({ ...input, name: "Single task lookup" });
+  const context = { params: Promise.resolve({ id: created.id }) };
+  const lookup = (id: string, authorized = true, headers: Record<string, string> = {}) =>
+    task.GET(request(`/api/tasks/${id}`, "GET", undefined, authorized, headers), { params: Promise.resolve({ id }) });
+
+  assert.equal((await lookup(created.id, false)).status, 401);
+  const reader = auth.createApiToken("Single task reader", "read", 1);
+  const response = await lookup(created.id, false, { authorization: `Bearer ${reader}` });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).task, created);
+  assert.ok(response.headers.get("x-request-id"));
+
+  const sessionCookie = `rubidium_session=${auth.createSessionToken()}`;
+  assert.equal((await task.GET(request(`/api/tasks/${created.id}`, "GET", undefined, false, { cookie: sessionCookie }), context)).status, 200);
+  assert.equal((await lookup(created.id, false, { cookie: sessionCookie, authorization: "Bearer invalid-token" })).status, 401);
+  assert.equal((await lookup("x".repeat(101))).status, 400);
+  assert.equal((await lookup("missing-task")).status, 404);
+
+  database.deleteTask(created.id, new Date(), created.revision);
+  assert.equal((await lookup(created.id)).status, 200);
+  database.permanentlyDeleteTask(created.id, database.getTask(created.id)!.revision);
+  assert.equal((await lookup(created.id)).status, 404);
+});
+
+test("single task GET resolves complete agenda entries omitted from the overview sample", async (context) => {
+  context.mock.timers.enable({ apis: ["Date"], now: new Date("2029-11-03T00:00:00.000Z") });
+  const fixtures: Task[] = [];
+  try {
+    for (let index = 0; index < 6; index += 1) {
+      fixtures.push(database.createTask({
+        ...input,
+        name: `Agenda lookup ${index}`,
+        startsAt: "2029-11-05T09:00:00+08:00",
+        preset: "once",
+        cron: "0 9 * * *",
+        repeatCount: 1,
+      }));
+    }
+    const overviewResponse = await overview.GET(request("/api/overview"));
+    assert.equal(overviewResponse.status, 200);
+    const sampled = await overviewResponse.json() as Dashboard;
+    const fixturesInSample = sampled.tasks.filter((candidate) => fixtures.some((fixture) => fixture.id === candidate.id));
+    assert.equal(fixturesInSample.length, 4);
+    const upcomingResponse = await upcoming.GET(request("/api/upcoming"));
+    assert.equal(upcomingResponse.status, 200);
+    const agenda = await upcomingResponse.json() as { items: Array<{ taskId: string }> };
+    const omitted = fixtures.find((fixture) => !sampled.tasks.some((candidate) => candidate.id === fixture.id));
+    assert.ok(omitted);
+    assert.ok(agenda.items.some((item) => item.taskId === omitted.id));
+
+    const path = `/api/tasks/${omitted.id}`;
+    const response = await task.GET(request(path), { params: Promise.resolve({ id: omitted.id }) });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.deepEqual(payload, { task: omitted });
+    assert.equal(validApiPayload(path, payload), true);
+    assert.equal(validApiPayload(path, { task: { ...omitted, notification: undefined } }), false);
+  } finally {
+    for (const fixture of fixtures) {
+      database.deleteTask(fixture.id, new Date(), fixture.revision);
+      database.permanentlyDeleteTask(fixture.id, database.getTask(fixture.id)!.revision);
+    }
+  }
 });
 
 test("create, preview, pause, edit and archive form a complete authenticated workflow", async (testContext) => {
