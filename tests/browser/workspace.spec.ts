@@ -50,6 +50,34 @@ test("production HTML uses a fresh nonce for its inline scripts", async ({ page 
   await expect(page.getByRole("heading", { name: /所有提醒/ })).toBeVisible();
 });
 
+test("long reminder URLs wrap inside the mobile details drawer", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  const name = `Long URL ${test.info().project.name}`;
+  const description = `Reference: https://example.test/${"segment-".repeat(180)}`;
+  const created = await page.request.post("/api/tasks", {
+    data: {
+      name,
+      description,
+      startsAt: "2035-04-01T09:00:00+08:00",
+      preset: "once",
+      cron: "0 9 * * *",
+      repeatCount: 1,
+      endDate: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+
+  await page.goto("/tasks");
+  await page.getByRole("button", { name, exact: true }).click();
+  const details = page.getByRole("dialog", { name, exact: true });
+  await expect(details).toBeVisible();
+  const descriptionBlock = details.getByText(description, { exact: true });
+  await expect(descriptionBlock).toBeVisible();
+  expect(await descriptionBlock.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await details.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
+
 test("mobile overview prioritizes next reminder and unsaved settings protect navigation", async ({
   page,
 }) => {

@@ -199,7 +199,7 @@ export function ReminderDetails({
                   <div className="text-muted mb-1.5 text-xs font-medium">
                     {t("reminder.detail.description")}
                   </div>
-                  <p className="text-foreground text-sm leading-relaxed whitespace-pre-wrap">
+                  <p className="text-foreground break-words text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                     {task.description || t("reminder.detail.defaultContent")}
                   </p>
                 </Surface>
