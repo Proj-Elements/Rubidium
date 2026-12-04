@@ -7,6 +7,16 @@ async function login(page: Page) {
   await expect(page.getByRole("heading", { name: "提醒概览" })).toBeVisible();
 }
 
+test("reminder channel picker renders the default channel once after loading", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  await page.goto("/tasks");
+  await page.getByRole("button", { name: "新建提醒", exact: true }).first().click();
+  const editor = page.getByRole("dialog", { name: "新建提醒", exact: true });
+  await editor.getByRole("button", { name: /通知渠道/ }).click();
+  await expect(page.getByRole("option", { name: /主要通知/ })).toHaveCount(1);
+});
+
 test("editing and duplicating a reminder preserve its notification icon", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await login(page);

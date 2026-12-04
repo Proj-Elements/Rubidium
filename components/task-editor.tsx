@@ -638,21 +638,22 @@ function TaskEditorInner({
                         </Select.Trigger>
                         <Select.Popover>
                           <ListBox>
-                            <ListBox.Item id="default" textValue={t("reminder.detail.defaultChannel")}>
-                              <div className="flex items-center justify-between gap-2">
-                                <span>{t("reminder.detail.defaultChannel")}</span>
-                                <Chip size="sm" variant="soft">
-                                  {t("channel.default")}
-                                </Chip>
-                              </div>
-                              <ListBox.ItemIndicator />
-                            </ListBox.Item>
-                            {channels.map((channel) => (
+                            {channels.length === 0 ? (
+                              <ListBox.Item id="default" textValue={t("reminder.detail.defaultChannel")}>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span>{t("reminder.detail.defaultChannel")}</span>
+                                  <Chip size="sm" variant="soft">
+                                    {t("channel.default")}
+                                  </Chip>
+                                </div>
+                                <ListBox.ItemIndicator />
+                              </ListBox.Item>
+                            ) : channels.map((channel) => (
                               <ListBox.Item key={channel.id} id={channel.id} textValue={channel.name}>
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="truncate">{channel.name}</span>
-                                  <Chip size="sm" variant="soft">
-                                    {channel.type === "bark" ? "Bark" : "Ntfy"}
+                                  <Chip color={channel.isDefault ? "accent" : "default"} size="sm" variant="soft">
+                                    {channel.isDefault ? t("channel.default") : channel.type === "bark" ? "Bark" : "Ntfy"}
                                   </Chip>
                                 </div>
                                 <ListBox.ItemIndicator />
