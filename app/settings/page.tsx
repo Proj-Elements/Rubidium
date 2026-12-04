@@ -1,189 +1,447 @@
 "use client";
 
-import { Button, Card, Form, Tabs } from "@heroui/react";
-import { useEffect, useState, type FormEvent } from "react";
-import { CardHeading, Confirm, Details, Field, Loading, Notice, NumericField, PageHeading } from "@/components/primitives";
-import { useUnsaved } from "@/components/use-unsaved";
-import { useResource } from "@/components/use-resource";
-import { useWorkspace } from "@/components/workspace-context";
+import {
+  Accordion,
+  Alert,
+  AlertDialog,
+  Button,
+  Card,
+  Form,
+  Input,
+  Label,
+  NumberField,
+  Skeleton,
+  Surface,
+  Tabs,
+  TextField,
+  toast,
+} from "@heroui/react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
 import { ChannelManager } from "@/components/channel-manager";
-import { AuditLog, SecurityManager } from "@/components/security-manager";
-import { TimeZonePicker } from "@/components/time-zone-picker";
 import { DataTransfer } from "@/components/data-transfer";
-import type { AppSettings } from "@/lib/types";
-import { api, errorMessage } from "@/lib/ui";
+import { Glyph } from "@/components/icons";
 import { useTranslations } from "@/components/locale-provider";
+import { SecurityManager } from "@/components/security-manager";
+import { TimeZonePicker } from "@/components/time-zone-picker";
+import { useNavigationGuard, useUnsavedGuard } from "@/components/use-unsaved";
+import { useWorkspace } from "@/components/workspace-context";
+import { DEFAULT_SETTINGS, SCHEDULE_TIME_ZONE, type AppSettings } from "@/lib/types";
+import { api, errorMessage } from "@/lib/ui";
 
-type SettingsPayload = { settings: AppSettings; revision: number };
+type SettingsTab = "channels" | "preferences" | "security" | "transfer";
+
+function SettingsPageInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { locale, t, tx } = useTranslations();
+  const { guardNavigation } = useNavigationGuard();
+  const { notifyChange } = useWorkspace();
+
+  const rawTab = searchParams.get("tab") as SettingsTab | null;
+  const activeTab: SettingsTab =
+    rawTab && ["channels", "preferences", "security", "transfer"].includes(rawTab)
+      ? rawTab
+      : "channels";
+
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [baselineJson, setBaselineJson] = useState("");
+  const [revision, setRevision] = useState(1);
+  const [dataDir, setDataDir] = useState("");
+  const [loadingSettings, setLoadingSettings] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [conflict, setConflict] = useState(false);
+  const [savingPreferences, setSavingPreferences] = useState(false);
+  const [savingRetention, setSavingRetention] = useState(false);
+  const [confirmCleanOpen, setConfirmCleanOpen] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+
+  const reloadSettings = useCallback(async () => {
+    setLoadingSettings(true);
+    setLoadError("");
+    setConflict(false);
+    try {
+      const res = await api<{ settings: AppSettings; revision: number; dataDir: string }>(
+        "/api/settings",
+      );
+      setSettings(res.settings);
+      setBaselineJson(JSON.stringify(res.settings));
+      setRevision(res.revision);
+      setDataDir(res.dataDir);
+    } catch (err) {
+      setLoadError(errorMessage(err, locale));
+    } finally {
+      setLoadingSettings(false);
+    }
+  }, [locale]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ settings: AppSettings; revision: number; dataDir: string }>("/api/settings")
+      .then((res) => {
+        if (cancelled) return;
+        setSettings(res.settings);
+        setBaselineJson(JSON.stringify(res.settings));
+        setRevision(res.revision);
+        setDataDir(res.dataDir);
+        setLoadError("");
+      })
+      .catch((err) => {
+        if (!cancelled) setLoadError(errorMessage(err, locale));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSettings(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [locale]);
+
+  const isDirty = baselineJson !== "" && JSON.stringify(settings) !== baselineJson;
+  useUnsavedGuard("settings-preferences", isDirty);
+
+  async function saveSettings(kind: "preferences" | "retention") {
+    const setBusy = kind === "preferences" ? setSavingPreferences : setSavingRetention;
+    setBusy(true);
+    setConflict(false);
+    try {
+      const res = await api<{ saved: boolean; revision: number }>("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({ ...settings, revision }),
+      });
+      setRevision(res.revision);
+      setBaselineJson(JSON.stringify(settings));
+      toast.success(
+        kind === "preferences" ? t("settings.preferencesSaved") : t("settings.retentionSaved"),
+      );
+      notifyChange();
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status === 409) {
+        setConflict(true);
+      }
+      toast.danger(errorMessage(err, locale));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCleanOld() {
+    setCleaning(true);
+    try {
+      const cutoff = new Date(Date.now() - 30 * 86_400_000).toISOString();
+      const res = await api<{ removed: number }>("/api/deliveries", {
+        method: "DELETE",
+        body: JSON.stringify({ before: cutoff, all: true, compact: true }),
+      });
+      toast.success(t("settings.cleaned", { count: res.removed }));
+      setConfirmCleanOpen(false);
+      notifyChange();
+    } catch (err) {
+      toast.danger(errorMessage(err, locale));
+    } finally {
+      setCleaning(false);
+    }
+  }
+
+  const displayTimeZone = settings.displayTimeZone || SCHEDULE_TIME_ZONE;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-foreground text-2xl font-bold tracking-tight">{t("page.settings")}</h1>
+        <p className="text-muted text-sm">{tx("settings.subtitle")}</p>
+      </header>
+
+      <Tabs
+        className="rb-settings-tabs"
+        selectedKey={activeTab}
+        variant="secondary"
+        onSelectionChange={(key) => {
+          const next = String(key) as SettingsTab;
+          if (next === activeTab) return;
+          guardNavigation(() => {
+            router.replace(next === "channels" ? "/settings" : `/settings?tab=${next}`, {
+              scroll: false,
+            });
+          });
+        }}
+      >
+        <Tabs.ListContainer>
+          <Tabs.List aria-label={t("settings.category")}>
+            <Tabs.Tab id="channels">
+              {tx("settings.tabChannels")}
+              <Tabs.Indicator />
+            </Tabs.Tab>
+            <Tabs.Tab id="preferences">
+              {tx("settings.tabPreferences")}
+              <Tabs.Indicator />
+            </Tabs.Tab>
+            <Tabs.Tab id="security">
+              {tx("settings.tabSecurity")}
+              <Tabs.Indicator />
+            </Tabs.Tab>
+            <Tabs.Tab id="transfer">
+              {tx("settings.tabTransfer")}
+              <Tabs.Indicator />
+            </Tabs.Tab>
+          </Tabs.List>
+        </Tabs.ListContainer>
+
+        <Tabs.Panel className="px-0 pt-5" id="channels">
+          <ChannelManager />
+        </Tabs.Panel>
+
+        <Tabs.Panel className="px-0 pt-5" id="preferences">
+          {loadError ? (
+            <Alert status="danger">
+              <Alert.Indicator />
+              <Alert.Content>
+                <Alert.Description>{loadError}</Alert.Description>
+                <Button className="mt-2" size="sm" variant="outline" onPress={reloadSettings}>
+                  {t("common.retry")}
+                </Button>
+              </Alert.Content>
+            </Alert>
+          ) : loadingSettings ? (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <Skeleton className="h-72 rounded-2xl" />
+              <Skeleton className="h-72 rounded-2xl" />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-6">
+              {conflict && (
+                <Alert status="warning">
+                  <Alert.Indicator />
+                  <Alert.Content>
+                    <Alert.Title>{t("settings.conflict")}</Alert.Title>
+                    <Button className="mt-2" size="sm" variant="outline" onPress={reloadSettings}>
+                      {t("common.reloadLatest")}
+                    </Button>
+                  </Alert.Content>
+                </Alert>
+              )}
+
+              <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+                {/* Notification Preferences */}
+                <Card className="gap-5 p-6">
+                  <Card.Header className="flex flex-col items-start gap-1 p-0">
+                    <Card.Title className="text-base font-semibold">
+                      {t("settings.preferences")}
+                    </Card.Title>
+                    <Card.Description className="text-muted text-xs">
+                      {tx("settings.preferencesDescription")}
+                    </Card.Description>
+                  </Card.Header>
+
+                  <Form
+                    className="flex flex-col gap-4"
+                    onSubmit={(event: FormEvent) => {
+                      event.preventDefault();
+                      void saveSettings("preferences");
+                    }}
+                  >
+                    <TimeZonePicker
+                      id="settings-timezone"
+                      label={t("settings.timeZone")}
+                      value={displayTimeZone}
+                      variant="secondary"
+                      onChange={(zone) =>
+                        setSettings((prev) => ({ ...prev, displayTimeZone: zone }))
+                      }
+                    />
+
+                    <TextField
+                      fullWidth
+                      isRequired
+                      maxLength={100}
+                      value={settings.title}
+                      onChange={(title) => setSettings((prev) => ({ ...prev, title }))}
+                    >
+                      <Label>{t("settings.defaultTitle")}</Label>
+                      <Input variant="secondary" />
+                    </TextField>
+
+                    <Accordion className="rb-accordion-flush" variant="default">
+                      <Accordion.Item id="more-options">
+                        <Accordion.Heading>
+                          <Accordion.Trigger>
+                            <span className="text-sm font-medium">
+                              {t("settings.moreOptions")}
+                            </span>
+                            <Accordion.Indicator />
+                          </Accordion.Trigger>
+                        </Accordion.Heading>
+                        <Accordion.Panel>
+                          <Accordion.Body className="flex flex-col gap-3 pt-2">
+                            <TextField
+                              fullWidth
+                              maxLength={100}
+                              value={settings.group}
+                              onChange={(group) => setSettings((prev) => ({ ...prev, group }))}
+                            >
+                              <Label>{t("settings.defaultGroup")}</Label>
+                              <Input placeholder="Rubidium" variant="secondary" />
+                            </TextField>
+
+                            <TextField
+                              fullWidth
+                              maxLength={80}
+                              value={settings.sound}
+                              onChange={(sound) => setSettings((prev) => ({ ...prev, sound }))}
+                            >
+                              <Label>{t("settings.defaultSound")}</Label>
+                              <Input placeholder="1107" variant="secondary" />
+                            </TextField>
+
+                            <TextField
+                              fullWidth
+                              maxLength={300}
+                              value={settings.icon}
+                              onChange={(icon) => setSettings((prev) => ({ ...prev, icon }))}
+                            >
+                              <Label>{t("settings.defaultIcon")}</Label>
+                              <Input
+                                placeholder="https://example.com/icon.png"
+                                type="url"
+                                variant="secondary"
+                              />
+                            </TextField>
+                          </Accordion.Body>
+                        </Accordion.Panel>
+                      </Accordion.Item>
+                    </Accordion>
+
+                    <div>
+                      <Button
+                        isPending={savingPreferences}
+                        size="md"
+                        type="submit"
+                        variant="primary"
+                      >
+                        {t("settings.savePreferences")}
+                      </Button>
+                    </div>
+                  </Form>
+                </Card>
+
+                {/* History Maintenance */}
+                <Card className="gap-5 p-6">
+                  <Card.Header className="flex flex-col items-start gap-1 p-0">
+                    <Card.Title className="text-base font-semibold">
+                      {tx("settings.maintenanceTitle")}
+                    </Card.Title>
+                    <Card.Description className="text-muted text-xs">
+                      {tx("settings.maintenanceDescription")}
+                    </Card.Description>
+                  </Card.Header>
+
+                  <Form
+                    className="flex flex-col gap-4"
+                    onSubmit={(event: FormEvent) => {
+                      event.preventDefault();
+                      void saveSettings("retention");
+                    }}
+                  >
+                    <div className="flex flex-wrap items-end gap-3">
+                      <NumberField
+                        className="w-40"
+                        maxValue={36500}
+                        minValue={0}
+                        value={settings.historyRetentionDays}
+                        variant="secondary"
+                        onChange={(val) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            historyRetentionDays: Number.isFinite(val) ? Math.max(0, val) : 0,
+                          }))
+                        }
+                      >
+                        <Label>{t("settings.retentionDays")}</Label>
+                        <NumberField.Group>
+                          <NumberField.DecrementButton />
+                          <NumberField.Input />
+                          <NumberField.IncrementButton />
+                        </NumberField.Group>
+                      </NumberField>
+
+                      <Button
+                        isPending={savingRetention}
+                        size="md"
+                        type="submit"
+                        variant="primary"
+                      >
+                        {t("settings.saveRetention")}
+                      </Button>
+                    </div>
+
+                    <div>
+                      <Button
+                        size="sm"
+                        variant="danger-soft"
+                        onPress={() => setConfirmCleanOpen(true)}
+                      >
+                        <Glyph name="trash" size={14} />
+                        {t("settings.cleanOld")}
+                      </Button>
+                    </div>
+                  </Form>
+
+                  {dataDir && (
+                    <Surface className="flex items-center gap-3 rounded-xl p-3.5" variant="secondary">
+                      <Glyph name="database" size={16} className="text-muted shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-muted text-xs">{tx("settings.dataDirLabel")}</div>
+                        <code className="text-foreground block truncate font-mono text-xs">
+                          {dataDir}
+                        </code>
+                      </div>
+                    </Surface>
+                  )}
+                </Card>
+              </div>
+            </div>
+          )}
+        </Tabs.Panel>
+
+        <Tabs.Panel className="px-0 pt-5" id="security">
+          <SecurityManager displayTimeZone={displayTimeZone} />
+        </Tabs.Panel>
+
+        <Tabs.Panel className="px-0 pt-5" id="transfer">
+          <DataTransfer displayTimeZone={displayTimeZone} />
+        </Tabs.Panel>
+      </Tabs>
+
+      <AlertDialog.Backdrop isOpen={confirmCleanOpen} onOpenChange={setConfirmCleanOpen}>
+        <AlertDialog.Container size="sm">
+          <AlertDialog.Dialog>
+            <AlertDialog.Header>
+              <AlertDialog.Icon status="danger" />
+              <AlertDialog.Heading>{t("settings.cleanTitle")}</AlertDialog.Heading>
+            </AlertDialog.Header>
+            <AlertDialog.Body>
+              <p className="text-muted text-sm leading-relaxed">{t("settings.cleanDescription")}</p>
+            </AlertDialog.Body>
+            <AlertDialog.Footer>
+              <Button variant="outline" onPress={() => setConfirmCleanOpen(false)}>
+                {t("common.cancel")}
+              </Button>
+              <Button isPending={cleaning} variant="danger" onPress={handleCleanOld}>
+                {t("settings.cleanConfirm")}
+              </Button>
+            </AlertDialog.Footer>
+          </AlertDialog.Dialog>
+        </AlertDialog.Container>
+      </AlertDialog.Backdrop>
+    </div>
+  );
+}
 
 export default function SettingsPage() {
-  const { t } = useTranslations();
-  const [activePanel, setActivePanel] = useState("channels");
-  const { data, error, refresh } = useResource<SettingsPayload>("/api/settings", 15_000, activePanel !== "access");
-  const panel = "grid min-w-0 gap-4 p-0 data-[inert]:hidden";
-
-  return <div className="@container/settings grid gap-6">
-    <PageHeading title={t("settings.title")} />
-    {error && <Notice action={<Button variant="ghost" onPress={() => void refresh()}>{t("common.retry")}</Button>}>{error}</Notice>}
-    <Tabs className="settings-tabs min-w-0 gap-5" defaultSelectedKey="channels" onSelectionChange={(key) => setActivePanel(String(key))}>
-      <Tabs.ListContainer className="w-full min-w-0 self-start sm:w-fit">
-        <Tabs.List className="grid w-full grid-cols-3 whitespace-nowrap sm:flex [&>[role=tab]]:min-h-11" aria-label={t("settings.category")}>
-          <Tabs.Tab id="channels">{t("settings.channels")}<Tabs.Indicator /></Tabs.Tab>
-          <Tabs.Tab id="access">{t("settings.security")}<Tabs.Indicator /></Tabs.Tab>
-          <Tabs.Tab id="history">{t("settings.history")}<Tabs.Indicator /></Tabs.Tab>
-        </Tabs.List>
-      </Tabs.ListContainer>
-      <Tabs.Panel id="channels" shouldForceMount className={panel}>
-        <ChannelManager active={activePanel === "channels"} onChanged={refresh} />
-        {data ? <SettingsForm initial={data} onSaved={refresh} /> : !error && <Loading>{t("settings.loadingPreferences")}</Loading>}
-      </Tabs.Panel>
-      <Tabs.Panel id="access" shouldForceMount className={panel}><SecurityManager active={activePanel === "access"} /></Tabs.Panel>
-      <Tabs.Panel id="history" shouldForceMount className={panel}><DataTransfer /><HistorySettings initial={data} onSaved={refresh} /><AuditLog active={activePanel === "history"} /></Tabs.Panel>
-    </Tabs>
-  </div>;
-}
-
-function SettingsForm({ initial, onSaved }: { initial: SettingsPayload; onSaved: () => Promise<void> }) {
-  const { t, locale } = useTranslations();
-  const { refresh } = useWorkspace();
-  const [settings, setSettings] = useState<AppSettings>({ ...initial.settings });
-  const [saved, setSaved] = useState<AppSettings>({ ...initial.settings });
-  const [revision, setRevision] = useState(initial.revision);
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ message: string; kind: "error" | "success" } | null>(null);
-  const dirty = JSON.stringify(saved) !== JSON.stringify(settings);
-  const conflict = initial.revision > revision;
-  useUnsaved(dirty);
-  useEffect(() => {
-    if (dirty || initial.revision <= revision) return;
-    const timer = setTimeout(() => {
-      const next = { ...initial.settings };
-      setSettings(next); setSaved(next); setRevision(initial.revision);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [initial, dirty, revision]);
-  function reload() {
-    const source = conflict ? initial : { settings: saved, revision };
-    const next = { ...source.settings };
-    setSettings(next); setSaved(next); setRevision(source.revision); setFeedback(null);
-  }
-  function update(key: keyof AppSettings, value: string) {
-    setSettings((previous) => ({ ...previous, [key]: value }));
-    setFeedback(null);
-  }
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || conflict || !dirty) return;
-    setBusy(true); setFeedback(null);
-    try {
-      const response = await api<{ revision: number }>("/api/settings", { method: "PUT", body: JSON.stringify({ ...settings, revision }) });
-      const next = { ...settings };
-      setSettings((current) => JSON.stringify(current) === JSON.stringify(settings) ? next : current);
-      setSaved(next); setRevision(response.revision);
-      setFeedback({ message: t("settings.preferencesSaved"), kind: "success" }); void Promise.allSettled([refresh(), onSaved()]);
-    } catch (error) { setFeedback({ message: errorMessage(error, locale), kind: "error" }); void onSaved().catch(() => undefined); }
-    finally { setBusy(false); }
-  }
-  return <Card className="gap-5 p-5 sm:p-6">
-    <CardHeading title={t("settings.preferences")} />
-    <Form className="grid min-w-0 gap-4" onSubmit={save}>
-      {conflict && <Notice kind="warning" action={<Button type="button" variant="ghost" isDisabled={busy} onPress={reload}>{t("common.reloadLatest")}</Button>}>{t("settings.conflict")}</Notice>}
-      <TimeZonePicker label={t("settings.timeZone")} value={settings.displayTimeZone ?? "Asia/Shanghai"} onChange={(value) => update("displayTimeZone", value)} />
-      <Details title={t("settings.moreOptions")}>
-        <Field label={t("settings.defaultTitle")} value={settings.title} onChange={(event) => update("title", event.target.value)} maxLength={100} required />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t("settings.defaultGroup")} value={settings.group} onChange={(event) => update("group", event.target.value)} maxLength={100} placeholder="Rubidium" />
-          <Field label={t("settings.defaultSound")} value={settings.sound} onChange={(event) => update("sound", event.target.value)} maxLength={80} placeholder="1107" />
-        </div>
-        <Field label={t("settings.defaultIcon")} value={settings.icon} onChange={(event) => update("icon", event.target.value)} placeholder="https://example.com/icon.png" type="url" maxLength={300} />
-      </Details>
-      {feedback && <Notice kind={feedback.kind}>{feedback.message}</Notice>}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button type="button" variant="ghost" isDisabled={!dirty || busy} onPress={reload}>{t("common.discard")}</Button>
-        <Button type="submit" isPending={busy} isDisabled={!dirty || conflict}>{t("settings.savePreferences")}</Button>
-      </div>
-    </Form>
-  </Card>;
-}
-
-function HistorySettings({ initial, onSaved }: { initial: SettingsPayload | null; onSaved: () => Promise<void> }) {
-  const { t, locale } = useTranslations();
-  const { refresh, notify } = useWorkspace();
-  const [days, setDays] = useState(initial?.settings.historyRetentionDays ?? 0);
-  const [savedDays, setSavedDays] = useState(initial?.settings.historyRetentionDays ?? 0);
-  const [revision, setRevision] = useState(initial?.revision ?? 0);
-  const [editingDays, setEditingDays] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [pruning, setPruning] = useState(false);
-  const [confirmPrune, setConfirmPrune] = useState(false);
-  const [feedback, setFeedback] = useState<{ message: string; kind: "error" | "success" } | null>(null);
-  const dirty = days !== savedDays;
-  const conflict = Boolean(initial && initial.revision > revision);
-  useUnsaved(dirty);
-
-  useEffect(() => {
-    if (!initial || dirty || initial.revision <= revision) return;
-    const timer = setTimeout(() => {
-      setDays(initial.settings.historyRetentionDays);
-      setSavedDays(initial.settings.historyRetentionDays);
-      setRevision(initial.revision);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [initial, dirty, revision]);
-
-  function reload() {
-    if (!initial) return;
-    setDays(initial.settings.historyRetentionDays);
-    setSavedDays(initial.settings.historyRetentionDays);
-    setRevision(initial.revision);
-    setFeedback(null);
-  }
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!initial || saving || conflict || !dirty) return;
-    setSaving(true);
-    setFeedback(null);
-    try {
-      const result = await api<{ revision: number }>("/api/settings", {
-        method: "PUT",
-        body: JSON.stringify({ ...initial.settings, historyRetentionDays: days, revision }),
-      });
-      setSavedDays(days);
-      setRevision(result.revision);
-      setFeedback({ message: t("settings.retentionSaved"), kind: "success" });
-      void onSaved();
-    } catch (error) {
-      setFeedback({ message: errorMessage(error, locale), kind: "error" });
-      void onSaved().catch(() => undefined);
-    } finally { setSaving(false); }
-  }
-
-  async function prune() {
-    setPruning(true);
-    try {
-      const result = await api<{ removed: number }>("/api/deliveries", { method: "DELETE", body: JSON.stringify({ before: new Date(Date.now() - 30 * 86_400_000).toISOString(), all: true }) });
-      notify(t("settings.cleaned", { count: result.removed }));
-      setConfirmPrune(false);
-      void refresh();
-    } catch (error) { notify(errorMessage(error, locale), "error"); }
-    finally { setPruning(false); }
-  }
-
-  return <Card className="history-settings-card min-w-0 p-5 sm:p-6">
-    <CardHeading title={t("settings.history")} />
-    {initial ? <Form className="history-settings-form" onSubmit={save}>
-      {conflict && <div className="basis-full"><Notice kind="warning" action={<Button type="button" variant="ghost" isDisabled={saving} onPress={reload}>{t("common.reloadLatest")}</Button>}>{t("settings.retentionConflict")}</Notice></div>}
-      <NumericField label={t("settings.retentionDays")} value={days} onChange={setDays} onFocus={() => setEditingDays(true)} onBlur={() => setEditingDays(false)} minValue={0} maxValue={36500} isRequired isDisabled={saving} />
-      {feedback && <div className="basis-full"><Notice kind={feedback.kind}>{feedback.message}</Notice></div>}
-      <div className="history-settings-actions">
-        <Button type="button" variant="ghost" isDisabled={!dirty || saving} onPress={reload}>{t("common.discard")}</Button>
-        <Button type="submit" isPending={saving} isDisabled={(!dirty && !editingDays) || conflict}>{t("settings.saveRetention")}</Button>
-      </div>
-    </Form> : <Loading>{t("settings.loadingRetention")}</Loading>}
-    <Button className="history-prune-action" variant="danger-soft" onPress={() => setConfirmPrune(true)}>{t("settings.cleanOld")}</Button>
-    {confirmPrune && <Confirm title={t("settings.cleanTitle")} confirmLabel={t("settings.cleanConfirm")} onClose={() => setConfirmPrune(false)} onConfirm={() => void prune()} busy={pruning}>
-      <p>{t("settings.cleanDescription")}</p>
-    </Confirm>}
-  </Card>;
+  return (
+    <Suspense fallback={null}>
+      <SettingsPageInner />
+    </Suspense>
+  );
 }

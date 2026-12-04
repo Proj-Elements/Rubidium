@@ -1,42 +1,223 @@
 "use client";
 
-import { Button, Modal, Pagination, ScrollShadow } from "@heroui/react";
-import { useState } from "react";
-import { useTime } from "./use-time";
-import { useResource } from "./use-resource";
-import { Empty, Loading, Notice } from "./primitives";
+import { Alert, Button, Chip, Drawer, Spinner } from "@heroui/react";
+import { EmptyState, ListView } from "@heroui-pro/react";
+import { useEffect, useState } from "react";
+import { SCHEDULE_TIME_ZONE } from "@/lib/types";
+import { api, clockTime, errorMessage, formatTime } from "@/lib/ui";
+import { Glyph } from "./icons";
 import { useTranslations } from "./locale-provider";
 
-export function AgendaDetails({ date, onClose }: { date: string | null; onClose: () => void }) {
-  const { t } = useTranslations();
-  const { formatTime } = useTime();
-  const [cursors, setCursors] = useState<Array<{ occurrenceAt: string; taskId: string }>>([]);
-  const query = new URLSearchParams();
-  if (date) query.set("date", date);
-  const cursor = cursors.at(-1);
-  if (cursor) { query.set("after", cursor.occurrenceAt); query.set("task", cursor.taskId); }
-  const { data, error, refresh } = useResource<{ items: Array<{ occurrenceAt: string; taskId: string; name: string }>; total: number; next: { occurrenceAt: string; taskId: string } | null }>(`/api/upcoming?${query}`, 0);
-  return <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }}><Modal.Container size="lg" placement="center" scroll="inside"><Modal.Dialog>
-    <Modal.Header><Modal.Heading>{date ? t("agenda.dayTitle", { date }) : t("agenda.weekTitle")}</Modal.Heading></Modal.Header>
-    <Modal.Body className="grid content-start gap-4">
-      {error && <Notice action={<Button variant="ghost" onPress={() => void refresh()}>{t("common.retry")}</Button>}>{error}</Notice>}
-      {data ? <>
-        {data.items.length ? <ScrollShadow aria-label={t("agenda.items")} className="max-h-[45dvh] overflow-y-auto" size={16}>
-          <ul className="space-y-3 text-sm">
-            {data.items.map((item) => <li key={`${item.taskId}:${item.occurrenceAt}`} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <strong className="min-w-0 break-words">{item.name}</strong><time dateTime={item.occurrenceAt} className="text-xs text-muted tabular-nums">{formatTime(item.occurrenceAt)}</time>
-            </li>)}
-          </ul>
-        </ScrollShadow> : <Empty title={t("agenda.empty")} />}
-        <Pagination aria-label={t("agenda.items")} className="flex-row flex-wrap border-none p-0">
-          <Pagination.Summary>{t("agenda.totalPages", { count: data.total, page: cursors.length + 1 })}</Pagination.Summary>
-          <Pagination.Content>
-            <Pagination.Item><Pagination.Previous isDisabled={!cursors.length} onPress={() => setCursors((current) => current.slice(0, -1))}>{t("records.previous")}</Pagination.Previous></Pagination.Item>
-            <Pagination.Item><Pagination.Next isDisabled={!data.next} onPress={() => { const next = data.next; if (next) setCursors((current) => [...current, next]); }}>{t("records.next")}</Pagination.Next></Pagination.Item>
-          </Pagination.Content>
-        </Pagination>
-      </> : !error && <Loading>{t("agenda.loading")}</Loading>}
-    </Modal.Body>
-    <Modal.Footer><Button variant="outline" onPress={onClose}>{t("agenda.close")}</Button></Modal.Footer>
-  </Modal.Dialog></Modal.Container></Modal.Backdrop>;
+interface UpcomingItem {
+  taskId: string;
+  occurrenceAt: string;
+  name: string;
+}
+
+interface UpcomingResponse {
+  items: UpcomingItem[];
+  total: number;
+  next: { taskId: string; occurrenceAt: string } | null;
+}
+
+type CursorEntry = { after: string; task: string } | null;
+
+export function AgendaDetails({
+  isOpen,
+  selectedDate,
+  displayTimeZone = SCHEDULE_TIME_ZONE,
+  onClose,
+  onSelectTask,
+}: {
+  isOpen: boolean;
+  selectedDate: string | null;
+  displayTimeZone?: string;
+  onClose: () => void;
+  onSelectTask: (taskId: string) => void;
+}) {
+  const { locale, t } = useTranslations();
+  const scopeKey = `${isOpen}:${selectedDate ?? "all"}`;
+  const [cursorState, setCursorState] = useState<{ scope: string; history: CursorEntry[] }>({
+    scope: scopeKey,
+    history: [null],
+  });
+
+  const cursorHistory = cursorState.scope === scopeKey ? cursorState.history : [null];
+  const currentCursor = cursorHistory[cursorHistory.length - 1] ?? null;
+  const pageNumber = cursorHistory.length;
+
+  const requestKey = `${scopeKey}:${currentCursor ? `${currentCursor.after}:${currentCursor.task}` : "first"}`;
+  const [fetchState, setFetchState] = useState<{
+    key: string;
+    data: UpcomingResponse | null;
+    error: string;
+  }>({ key: "", data: null, error: "" });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams();
+    if (selectedDate) params.set("date", selectedDate);
+    if (currentCursor) {
+      params.set("after", currentCursor.after);
+      params.set("task", currentCursor.task);
+    }
+    const qs = params.toString();
+    api<UpcomingResponse>(`/api/upcoming${qs ? `?${qs}` : ""}`, { signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setFetchState({ key: requestKey, data: res, error: "" });
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setFetchState({ key: requestKey, data: null, error: errorMessage(err, locale) });
+        }
+      });
+    return () => controller.abort();
+  }, [isOpen, selectedDate, currentCursor, locale, requestKey]);
+
+  const loading = isOpen && fetchState.key !== requestKey;
+  const data = fetchState.key === requestKey ? fetchState.data : null;
+  const error = fetchState.key === requestKey ? fetchState.error : "";
+
+  return (
+    <Drawer.Backdrop
+      isOpen={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <Drawer.Content placement="right">
+        <Drawer.Dialog className="rb-drawer-medium rb-drawer-dialog flex h-full flex-col">
+          <Drawer.Header>
+            <Button
+              isIconOnly
+              aria-label={t("agenda.close")}
+              className="rb-drawer-close shrink-0"
+              size="sm"
+              variant="ghost"
+              onPress={onClose}
+            >
+              <Glyph name="close" size={15} />
+            </Button>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <Drawer.Heading className="text-foreground text-base font-bold">
+                {selectedDate ? t("agenda.dayTitle", { date: selectedDate }) : t("agenda.weekTitle")}
+              </Drawer.Heading>
+              <span className="text-muted text-xs">
+                {data
+                  ? t("agenda.totalPages", { count: data.total, page: pageNumber })
+                  : t("overview.timeZone", { zone: displayTimeZone })}
+              </span>
+            </div>
+          </Drawer.Header>
+
+          <Drawer.Body className="flex-1 overflow-y-auto">
+            {loading ? (
+              <div className="flex items-center justify-center gap-2 py-12 text-sm">
+                <Spinner size="sm" />
+                <span className="text-muted">{t("agenda.loading")}</span>
+              </div>
+            ) : error ? (
+              <Alert status="danger">
+                <Alert.Indicator />
+                <Alert.Content>
+                  <Alert.Description>{error}</Alert.Description>
+                </Alert.Content>
+              </Alert>
+            ) : !data || data.items.length === 0 ? (
+              <EmptyState size="sm">
+                <EmptyState.Header>
+                  <EmptyState.Media variant="icon">
+                    <Glyph name="calendar" size={20} />
+                  </EmptyState.Media>
+                  <EmptyState.Title>{t("agenda.empty")}</EmptyState.Title>
+                </EmptyState.Header>
+              </EmptyState>
+            ) : (
+              <ListView
+                aria-label={t("agenda.items")}
+                items={data.items.map((item, idx) => ({
+                  ...item,
+                  rowId: `${item.taskId}-${item.occurrenceAt}-${idx}`,
+                }))}
+                selectionMode="none"
+                variant="secondary"
+                onAction={(key) => {
+                  const found = data.items.find(
+                    (item, idx) => `${item.taskId}-${item.occurrenceAt}-${idx}` === String(key),
+                  );
+                  if (found) onSelectTask(found.taskId);
+                }}
+              >
+                {(item) => (
+                  <ListView.Item id={item.rowId} textValue={item.name}>
+                    <ListView.ItemContent>
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <ListView.Title className="block min-w-0 truncate">
+                            {item.name}
+                          </ListView.Title>
+                          <ListView.Description className="block min-w-0 truncate tabular-nums">
+                            {formatTime(
+                              item.occurrenceAt,
+                              { timeZone: displayTimeZone, year: undefined },
+                              locale,
+                            )}
+                          </ListView.Description>
+                        </div>
+                        <Chip size="sm" variant="soft">
+                          <Chip.Label className="tabular-nums">
+                            {clockTime(item.occurrenceAt, displayTimeZone, locale)}
+                          </Chip.Label>
+                        </Chip>
+                      </div>
+                    </ListView.ItemContent>
+                  </ListView.Item>
+                )}
+              </ListView>
+            )}
+          </Drawer.Body>
+
+          <Drawer.Footer className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Button
+                isDisabled={cursorHistory.length <= 1 || loading}
+                size="sm"
+                variant="outline"
+                onPress={() =>
+                  setCursorState({
+                    scope: scopeKey,
+                    history: cursorHistory.slice(0, -1),
+                  })
+                }
+              >
+                <Glyph name="chevronLeft" size={14} />
+                {t("records.previous")}
+              </Button>
+              <Button
+                isDisabled={!data?.next || loading}
+                size="sm"
+                variant="outline"
+                onPress={() => {
+                  if (!data?.next) return;
+                  setCursorState({
+                    scope: scopeKey,
+                    history: [
+                      ...cursorHistory,
+                      { after: data.next.occurrenceAt, task: data.next.taskId },
+                    ],
+                  });
+                }}
+              >
+                {t("records.next")}
+                <Glyph name="chevronRight" size={14} />
+              </Button>
+            </div>
+          </Drawer.Footer>
+        </Drawer.Dialog>
+      </Drawer.Content>
+    </Drawer.Backdrop>
+  );
 }

@@ -1,252 +1,628 @@
 "use client";
 
-import { Button, Card, Chip, Drawer, Dropdown, Form, Label, Modal, ScrollShadow, Tooltip } from "@heroui/react";
-import { DataGrid, ListView, type DataGridColumn } from "@heroui-pro/react";
-import { useState, type FormEvent } from "react";
+import type { DataGridColumn } from "@heroui-pro/react";
+import type { Selection } from "react-aria-components/Table";
+import {
+  Alert,
+  AlertDialog,
+  Button,
+  Card,
+  Chip,
+  Dropdown,
+  Label,
+  ListBox,
+  SearchField,
+  Select,
+  Separator,
+  Skeleton,
+  Tooltip,
+  toast,
+} from "@heroui/react";
+import { ActionBar, DataGrid, EmptyState, ListView } from "@heroui-pro/react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DeliveryDetails } from "@/components/delivery-details";
 import { Glyph } from "@/components/icons";
-import { AreaField, Confirm, DeliveryBadge, deliveryLabelKeys, Empty, Field, IconButton, Loading, Notice, PageHeading } from "@/components/primitives";
-import { Pagination } from "@/components/pagination";
-import { BulkActions, RecordList, useRecordQuery } from "@/components/record-list";
-import { Selection } from "@/components/selection";
-import { useResource } from "@/components/use-resource";
-import { useTime } from "@/components/use-time";
-import { useWorkspace } from "@/components/workspace-context";
-import type { Delivery, DeliveryAttempt } from "@/lib/types";
-import { api, errorMessage } from "@/lib/ui";
 import { useTranslations } from "@/components/locale-provider";
+import { PaginationBar } from "@/components/pagination-bar";
+import { DeliveryStatusChip } from "@/components/status-chip";
+import { useResource } from "@/components/use-resource";
+import { useWorkspace } from "@/components/workspace-context";
+import {
+  SCHEDULE_TIME_ZONE,
+  type AppSettings,
+  type Delivery,
+  type DeliveryFilter,
+} from "@/lib/types";
+import { api, errorMessage, formatTime } from "@/lib/ui";
 
 const PAGE_SIZE = 12;
+type FilterValue = "all" | DeliveryFilter;
+
+function DeliveriesPageInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { locale, t, tx } = useTranslations();
+  const { notifyChange } = useWorkspace();
+
+  const initialPage = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
+  const initialStatus = (searchParams.get("status") as FilterValue) || "all";
+  const initialQ = searchParams.get("q") ?? "";
+
+  const [page, setPage] = useState(initialPage);
+  const [statusFilter, setStatusFilter] = useState<FilterValue>(
+    ["all", "pending", "sending", "sent", "retrying", "cancelled", "expired"].includes(
+      initialStatus,
+    )
+      ? initialStatus
+      : "all",
+  );
+  const [searchInput, setSearchInput] = useState(initialQ);
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQ);
+  const queryResetMounted = useRef(false);
+  const [selectionState, setSelectionState] = useState<{ scope: string; keys: Selection }>({
+    scope: "",
+    keys: new Set(),
+  });
+  const [displayTimeZone, setDisplayTimeZone] = useState(SCHEDULE_TIME_ZONE);
+  const [detailDelivery, setDetailDelivery] = useState<Delivery | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmCancelBulk, setConfirmCancelBulk] = useState(false);
+
+  useEffect(() => {
+    if (!queryResetMounted.current) {
+      queryResetMounted.current = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchInput.trim());
+      setPage(1);
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (page > 1) params.set("page", String(page));
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    if (debouncedQuery) params.set("q", debouncedQuery);
+    const qs = params.toString();
+    router.replace(qs ? `/deliveries?${qs}` : "/deliveries", { scroll: false });
+  }, [page, statusFilter, debouncedQuery, router]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ settings: AppSettings }>("/api/settings")
+      .then((res) => {
+        if (!cancelled && res.settings.displayTimeZone) {
+          setDisplayTimeZone(res.settings.displayTimeZone);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const queryUrl = useMemo(() => {
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(PAGE_SIZE),
+    });
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    if (debouncedQuery) params.set("q", debouncedQuery);
+    return `/api/deliveries?${params.toString()}`;
+  }, [page, statusFilter, debouncedQuery]);
+
+  const { data, error, isLoading, refresh } = useResource<{
+    deliveries: Delivery[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }>(queryUrl, 5000, true);
+
+  const deliveries = useMemo(() => data?.deliveries ?? [], [data?.deliveries]);
+
+  const selectedKeys = useMemo<Selection>(
+    () => (selectionState.scope === queryUrl ? selectionState.keys : new Set()),
+    [selectionState, queryUrl],
+  );
+  const setSelectedKeys = useCallback(
+    (keys: Selection) => setSelectionState({ scope: queryUrl, keys }),
+    [queryUrl],
+  );
+
+  // Only pending deliveries are actionable for bulk retry/cancel
+  const actionableSelected = useMemo(() => {
+    const pending = deliveries.filter((d) => d.status === "pending");
+    if (selectedKeys === "all") return pending;
+    const set = selectedKeys as Set<string>;
+    return pending.filter((d) => set.has(d.id));
+  }, [deliveries, selectedKeys]);
+
+  const selectedCount = actionableSelected.length;
+  const hasFilters = statusFilter !== "all" || Boolean(debouncedQuery);
+
+  const handleSelectionChange = useCallback(
+    (keys: Selection) => {
+      if (keys === "all") {
+        setSelectedKeys(new Set(deliveries.filter((d) => d.status === "pending").map((d) => d.id)));
+        return;
+      }
+      const next = new Set<string>();
+      const pendingIds = new Set(
+        deliveries.filter((d) => d.status === "pending").map((d) => d.id),
+      );
+      for (const k of keys) {
+        if (pendingIds.has(String(k))) next.add(String(k));
+      }
+      setSelectedKeys(next);
+    },
+    [deliveries, setSelectedKeys],
+  );
+
+  const handleRowRetry = useCallback(
+    async (delivery: Delivery) => {
+      setBusy(true);
+      try {
+        await api<{ queued: boolean }>(
+          `/api/deliveries/${encodeURIComponent(delivery.id)}/retry`,
+          { method: "POST", body: JSON.stringify({}) },
+        );
+        toast.success(t("delivery.retryQueued"));
+        notifyChange();
+        await refresh();
+      } catch (err) {
+        toast.danger(errorMessage(err, locale));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [locale, notifyChange, refresh, t],
+  );
+
+  const handleBulkAction = useCallback(
+    async (action: "retry" | "cancel") => {
+      if (!actionableSelected.length) return;
+      setBusy(true);
+      try {
+        const res = await api<{ results: Array<{ id: string; success: boolean }> }>(
+          "/api/deliveries",
+          {
+            method: "PATCH",
+            body: JSON.stringify({
+              action,
+              ids: actionableSelected.map((d) => d.id),
+            }),
+          },
+        );
+        const processed = res.results.filter((r) => r.success).length;
+        const skipped = res.results.length - processed;
+        toast.success(
+          t("delivery.processed", {
+            count: processed,
+            partial: skipped > 0 ? t("delivery.skippedChanged") : "",
+          }),
+        );
+        setSelectedKeys(new Set());
+        setConfirmCancelBulk(false);
+        notifyChange();
+        await refresh();
+      } catch (err) {
+        toast.danger(errorMessage(err, locale));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [actionableSelected, locale, notifyChange, refresh, setSelectedKeys, t],
+  );
+
+  const renderRowMenu = useCallback(
+    (delivery: Delivery) => (
+      <Dropdown>
+        <Button
+          isIconOnly
+          aria-label={t("delivery.moreNamed", { name: delivery.taskName })}
+          size="sm"
+          variant="ghost"
+        >
+          <Glyph name="ellipsisVertical" size={16} />
+        </Button>
+        <Dropdown.Popover className="min-w-[175px]" placement="bottom end">
+          <Dropdown.Menu
+            onAction={(key) => {
+              const action = String(key);
+              if (action === "details") setDetailDelivery(delivery);
+              else if (action === "retry") void handleRowRetry(delivery);
+            }}
+          >
+            <Dropdown.Item id="details" textValue={t("delivery.details")}>
+              <Glyph name="info" size={15} className="text-muted" />
+              <Label>{t("delivery.details")}</Label>
+            </Dropdown.Item>
+            {delivery.status === "pending" && (
+              <Dropdown.Item id="retry" textValue={t("delivery.retry")}>
+                <Glyph name="refresh" size={15} className="text-muted" />
+                <Label>{t("delivery.retry")}</Label>
+              </Dropdown.Item>
+            )}
+          </Dropdown.Menu>
+        </Dropdown.Popover>
+      </Dropdown>
+    ),
+    [handleRowRetry, t],
+  );
+
+  const columns: DataGridColumn<Delivery>[] = useMemo(
+    () => [
+      {
+        id: "reminder",
+        header: t("delivery.reminder"),
+        isRowHeader: true,
+        minWidth: 230,
+        cell: (delivery) => (
+          <div className="flex min-w-0 flex-col gap-0.5 py-0.5">
+            <button
+              className="text-foreground hover:text-accent truncate text-start text-sm font-semibold"
+              type="button"
+              onClick={() => setDetailDelivery(delivery)}
+            >
+              {delivery.taskName}
+            </button>
+            <span className="text-muted truncate text-xs">
+              {delivery.description || tx("deliveries.noBody")}
+            </span>
+            {delivery.lastError && (
+              <span className="text-danger truncate text-[11px]">{delivery.lastError}</span>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: "times",
+        header: t("delivery.times"),
+        minWidth: 205,
+        cell: (delivery) => (
+          <div className="flex flex-col gap-0.5 text-xs tabular-nums">
+            <span className="text-foreground font-medium">
+              {formatTime(delivery.occurrenceAt, { timeZone: displayTimeZone }, locale)}
+            </span>
+            <span className="text-muted text-[11px]">
+              {delivery.deliveredAt
+                ? `${t("delivery.receivedAt")}: ${formatTime(
+                    delivery.deliveredAt,
+                    { timeZone: displayTimeZone, year: undefined },
+                    locale,
+                  )}`
+                : delivery.status === "pending" && !delivery.manualOnly
+                  ? `${t("delivery.nextAttempt")}: ${formatTime(
+                      delivery.nextAttemptAt,
+                      { timeZone: displayTimeZone, year: undefined },
+                      locale,
+                    )}`
+                  : `${t("delivery.updatedAt")}: ${formatTime(
+                      delivery.updatedAt,
+                      { timeZone: displayTimeZone, year: undefined },
+                      locale,
+                    )}`}
+            </span>
+          </div>
+        ),
+      },
+      {
+        id: "attempts",
+        header: t("delivery.attempts"),
+        minWidth: 95,
+        align: "center",
+        cell: (delivery) => (
+          <span className="text-foreground text-xs font-medium tabular-nums">
+            {delivery.attempts}
+          </span>
+        ),
+      },
+      {
+        id: "status",
+        header: t("delivery.status"),
+        minWidth: 135,
+        cell: (delivery) => <DeliveryStatusChip delivery={delivery} />,
+      },
+      {
+        id: "actions",
+        header: "",
+        align: "end",
+        width: 56,
+        cell: (delivery) => renderRowMenu(delivery),
+      },
+    ],
+    [displayTimeZone, locale, renderRowMenu, t, tx],
+  );
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-foreground text-2xl font-bold tracking-tight">
+          {t("page.deliveries")}
+        </h1>
+        <p className="text-muted text-sm">{tx("deliveries.subtitle")}</p>
+      </header>
+
+      {/* Filter & Search Toolbar */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="w-48">
+            <Select
+              aria-label={t("delivery.filter")}
+              className="[&_[data-slot=select-trigger]]:border-border/80 [&_[data-slot=select-trigger]]:bg-surface [&_[data-slot=select-trigger]]:border [&_[data-slot=select-trigger]]:shadow-xs"
+              selectedKey={statusFilter}
+              variant="secondary"
+              onSelectionChange={(key) => {
+                setStatusFilter(String(key ?? "all") as FilterValue);
+                setPage(1);
+              }}
+            >
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox>
+                  <ListBox.Item id="all" textValue={t("delivery.filterAll")}>
+                    {t("delivery.filterAll")}
+                  </ListBox.Item>
+                  <ListBox.Item id="pending" textValue={t("deliveryStatus.pending")}>
+                    {t("deliveryStatus.pending")}
+                  </ListBox.Item>
+                  <ListBox.Item id="retrying" textValue={t("deliveryStatus.retrying")}>
+                    {t("deliveryStatus.retrying")}
+                  </ListBox.Item>
+                  <ListBox.Item id="sending" textValue={t("deliveryStatus.sending")}>
+                    {t("deliveryStatus.sending")}
+                  </ListBox.Item>
+                  <ListBox.Item id="sent" textValue={t("deliveryStatus.sent")}>
+                    {t("deliveryStatus.sent")}
+                  </ListBox.Item>
+                  <ListBox.Item id="cancelled" textValue={t("deliveryStatus.cancelled")}>
+                    {t("deliveryStatus.cancelled")}
+                  </ListBox.Item>
+                  <ListBox.Item id="expired" textValue={t("deliveryStatus.expired")}>
+                    {t("deliveryStatus.expired")}
+                  </ListBox.Item>
+                </ListBox>
+              </Select.Popover>
+            </Select>
+          </div>
+
+          {hasFilters && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => {
+                setSearchInput("");
+                setDebouncedQuery("");
+                setStatusFilter("all");
+                setPage(1);
+              }}
+            >
+              {t("taskStatus.clearFilters")}
+            </Button>
+          )}
+        </div>
+
+        <SearchField
+          aria-label={t("delivery.search")}
+          className="[&_[data-slot=search-field-group]]:border-border/80 [&_[data-slot=search-field-group]]:bg-surface w-full sm:w-72 [&_[data-slot=search-field-group]]:border [&_[data-slot=search-field-group]]:shadow-xs"
+          value={searchInput}
+          variant="secondary"
+          onChange={setSearchInput}
+        >
+          <SearchField.Group>
+            <SearchField.SearchIcon />
+            <SearchField.Input placeholder={t("delivery.search")} />
+            <SearchField.ClearButton />
+          </SearchField.Group>
+        </SearchField>
+      </div>
+
+      {error && (
+        <Alert status="danger">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>{error}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      )}
+
+      {isLoading ? (
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-14 w-full rounded-xl" />
+          <Skeleton className="h-14 w-full rounded-xl" />
+          <Skeleton className="h-14 w-full rounded-xl" />
+          <Skeleton className="h-14 w-full rounded-xl" />
+        </div>
+      ) : deliveries.length === 0 ? (
+        <Card className="p-8">
+          <EmptyState size="md">
+            <EmptyState.Header>
+              <EmptyState.Media variant="icon">
+                <Glyph name={hasFilters ? "search" : "inbox"} size={22} />
+              </EmptyState.Media>
+              <EmptyState.Title>
+                {hasFilters ? t("delivery.noMatching") : t("delivery.empty")}
+              </EmptyState.Title>
+              <EmptyState.Description>{tx("deliveries.subtitle")}</EmptyState.Description>
+            </EmptyState.Header>
+            {hasFilters && (
+              <EmptyState.Content>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onPress={() => {
+                    setSearchInput("");
+                    setDebouncedQuery("");
+                    setStatusFilter("all");
+                    setPage(1);
+                  }}
+                >
+                  {t("taskStatus.clearFilters")}
+                </Button>
+              </EmptyState.Content>
+            )}
+          </EmptyState>
+        </Card>
+      ) : (
+        <>
+          <div className="hidden md:block">
+            <DataGrid
+              aria-label={t("delivery.list")}
+              columns={columns}
+              data={deliveries}
+              getRowId={(item) => item.id}
+              selectedKeys={selectedKeys}
+              selectionMode="multiple"
+              showSelectionCheckboxes
+              variant="primary"
+              onSelectionChange={handleSelectionChange}
+            />
+          </div>
+
+          <div className="md:hidden">
+            <ListView
+              aria-label={t("delivery.list")}
+              items={deliveries}
+              selectedKeys={selectedKeys}
+              selectionMode="multiple"
+              variant="primary"
+              onSelectionChange={handleSelectionChange}
+            >
+              {(delivery) => (
+                <ListView.Item id={delivery.id} textValue={delivery.taskName}>
+                  <ListView.ItemContent>
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          className="text-foreground truncate text-start text-sm font-semibold"
+                          type="button"
+                          onClick={() => setDetailDelivery(delivery)}
+                        >
+                          {delivery.taskName}
+                        </button>
+                        <DeliveryStatusChip delivery={delivery} />
+                      </div>
+                      <ListView.Description>
+                        {formatTime(delivery.occurrenceAt, { timeZone: displayTimeZone }, locale)}
+                      </ListView.Description>
+                    </div>
+                  </ListView.ItemContent>
+                  <ListView.ItemAction>{renderRowMenu(delivery)}</ListView.ItemAction>
+                </ListView.Item>
+              )}
+            </ListView>
+          </div>
+
+          {data && (
+            <PaginationBar
+              label={t("records.listPagination")}
+              page={data.page}
+              pageSize={data.pageSize}
+              total={data.total}
+              onPageChange={setPage}
+            />
+          )}
+        </>
+      )}
+
+      {/* Floating Bulk Action Bar */}
+      <ActionBar aria-label={t("records.bulk")} isOpen={selectedCount > 0}>
+        <div className="rb-action-bar flex items-center gap-2">
+          <ActionBar.Prefix>
+            <Chip className="shrink-0 tabular-nums" color="accent" size="sm" variant="soft">
+              <Chip.Label>{selectedCount}</Chip.Label>
+            </Chip>
+          </ActionBar.Prefix>
+          <Separator className="h-4" orientation="vertical" />
+          <ActionBar.Content>
+            <Button
+              aria-label={t("delivery.retryMany")}
+              isDisabled={busy}
+              size="sm"
+              variant="ghost"
+              onPress={() => void handleBulkAction("retry")}
+            >
+              <Glyph name="refresh" size={14} />
+              <span className="action-bar__label">{t("delivery.retryMany")}</span>
+            </Button>
+            <Button
+              aria-label={t("delivery.cancelMany")}
+              className="text-danger bg-danger/10"
+              isDisabled={busy}
+              size="sm"
+              variant="ghost"
+              onPress={() => setConfirmCancelBulk(true)}
+            >
+              <Glyph name="close" size={14} />
+              <span className="action-bar__label">{t("delivery.cancelMany")}</span>
+            </Button>
+          </ActionBar.Content>
+          <Separator className="h-4" orientation="vertical" />
+          <ActionBar.Suffix>
+            <Tooltip>
+              <Button
+                isIconOnly
+                aria-label={t("records.clearSelection")}
+                size="sm"
+                variant="ghost"
+                onPress={() => setSelectedKeys(new Set())}
+              >
+                <Glyph name="close" size={14} />
+              </Button>
+              <Tooltip.Content>{t("records.clearSelection")}</Tooltip.Content>
+            </Tooltip>
+          </ActionBar.Suffix>
+        </div>
+      </ActionBar>
+
+      <DeliveryDetails
+        delivery={detailDelivery}
+        displayTimeZone={displayTimeZone}
+        onChanged={() => void refresh()}
+        onClose={() => setDetailDelivery(null)}
+      />
+
+      <AlertDialog.Backdrop isOpen={confirmCancelBulk} onOpenChange={setConfirmCancelBulk}>
+        <AlertDialog.Container size="sm">
+          <AlertDialog.Dialog>
+            <AlertDialog.Header>
+              <AlertDialog.Icon status="danger" />
+              <AlertDialog.Heading>{t("delivery.cancelSelectedTitle")}</AlertDialog.Heading>
+            </AlertDialog.Header>
+            <AlertDialog.Body>
+              <p className="text-muted text-sm leading-relaxed">
+                {t("delivery.cancelSelectedDescription")}
+              </p>
+            </AlertDialog.Body>
+            <AlertDialog.Footer>
+              <Button variant="outline" onPress={() => setConfirmCancelBulk(false)}>
+                {t("delivery.keep")}
+              </Button>
+              <Button
+                isPending={busy}
+                variant="danger"
+                onPress={() => void handleBulkAction("cancel")}
+              >
+                {t("delivery.cancelMany")}
+              </Button>
+            </AlertDialog.Footer>
+          </AlertDialog.Dialog>
+        </AlertDialog.Container>
+      </AlertDialog.Backdrop>
+    </div>
+  );
+}
 
 export default function DeliveriesPage() {
-  const { t, locale } = useTranslations();
-  const filters = [
-    { value: "all", label: t("delivery.filterAll") },
-    ...Object.entries(deliveryLabelKeys).map(([value, key]) => ({ value, label: t(key) })),
-    { value: "retrying", label: t("deliveryStatus.retrying") },
-  ];
-  const { refresh: refreshDashboard, notify } = useWorkspace();
-  const { filter, setFilter, setPage, query, setQuery, params, search, selected, setSelected, clearFilters } = useRecordQuery(PAGE_SIZE, filters);
-  const [busy, setBusy] = useState("");
-  const [cancel, setCancel] = useState<Delivery | null>(null);
-  const [details, setDetails] = useState<Delivery | null>(null);
-  const [edit, setEdit] = useState<Delivery | null>(null);
-  const [bulkConfirm, setBulkConfirm] = useState(false);
-  const { data, error, refresh } = useResource<{ deliveries: Delivery[]; total: number; page: number }>(`/api/deliveries?${params}`);
-  const filtered = Boolean(search) || filter !== "all";
-  const pending = data?.deliveries.filter((item) => item.status === "pending") ?? [];
-  const selectedIds = pending.filter((item) => selected.includes(item.id)).map((item) => item.id);
-
-  async function mutate(item: Delivery, action: "retry" | "cancel") {
-    setBusy(item.id);
-    try {
-      await api(`/api/deliveries/${item.id}/${action}`, { method: "POST", body: "{}" });
-      setCancel(null);
-      notify(action === "retry" ? t("delivery.retryQueued") : t("delivery.cancelledToast"));
-      await Promise.allSettled([refresh(), refreshDashboard()]);
-    } catch (error) {
-      setCancel(null);
-      notify(errorMessage(error, locale), "error");
-    } finally { setBusy(""); }
-  }
-
-  async function bulk(action: "retry" | "cancel") {
-    if (!selectedIds.length) { setBulkConfirm(false); return; }
-    setBusy("bulk");
-    try {
-      const result = await api<{ results: Array<{ success: boolean }> }>("/api/deliveries", { method: "PATCH", body: JSON.stringify({ action, ids: selectedIds }) });
-      const updated = result.results.filter((item) => item.success).length;
-      notify(t("delivery.processed", { count: updated, partial: updated < selectedIds.length ? t("delivery.skippedChanged") : "" }), updated ? "success" : "error");
-      setSelected([]);
-      await Promise.allSettled([refresh(), refreshDashboard()]);
-    } catch (error) { notify(errorMessage(error, locale), "error"); }
-    finally { setBulkConfirm(false); setBusy(""); }
-  }
-
-  const selectPage = <Selection label={t("delivery.selectPage")} selected={pending.length > 0 && selectedIds.length === pending.length}
-    partial={selectedIds.length > 0 && selectedIds.length !== pending.length} disabled={Boolean(busy) || !pending.length}
-    onChange={(value) => setSelected(value ? pending.map((item) => item.id) : [])} />;
-  const columns: DataGridColumn<Delivery>[] = [
-    ...(pending.length ? [{ id: "selection", header: selectPage, width: 48, cell: (item: Delivery) => item.status === "pending" ? <Selection label={t("delivery.selectNamed", { name: item.taskName })}
-      selected={selectedIds.includes(item.id)} disabled={Boolean(busy)}
-      onChange={(value) => setSelected((current) => value ? [...current, item.id] : current.filter((id) => id !== item.id))} /> : null }] : []),
-    { id: "name", header: t("delivery.reminder"), isRowHeader: true, minWidth: 190, cell: (item) => <div className="min-w-0 space-y-1">
-      <p className="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere]">{item.taskName}</p>
-      {item.description && <p className="line-clamp-1 text-xs text-muted">{item.description}</p>}
-    </div> },
-    { id: "time", header: t("delivery.times"), minWidth: 220, cell: (item) => <DeliveryTimes item={item} /> },
-    { id: "status", header: t("delivery.status"), width: 145, cell: (item) => <DeliveryBadge item={item} /> },
-    { id: "attempts", header: t("delivery.attempts"), width: 90, accessorKey: "attempts", cellClassName: "tabular-nums" },
-    { id: "actions", header: <span className="sr-only">{t("common.actions")}</span>, width: 100, pinned: "end", cell: (item) => <div className="flex items-center justify-end gap-1">
-      <IconButton icon="inbox" label={t("delivery.detailsNamed", { name: item.taskName })} onPress={() => setDetails(item)} />
-      {item.status === "pending" && <DeliveryActions item={item} busy={Boolean(busy)} onEdit={() => setEdit(item)} onCancel={() => setCancel(item)} />}
-    </div> },
-  ];
-
-  return <div className="grid gap-6 pb-12">
-    <PageHeading title={t("page.deliveries")} />
-    <RecordList label={t("delivery.filter")} searchLabel={t("delivery.search")} filters={filters} filter={filter} query={query} onFilter={setFilter} onSearch={setQuery}>
-      {error && <Notice action={<Button variant="ghost" onPress={() => void refresh()}>{t("common.retry")}</Button>}>{error}</Notice>}
-      {!data ? !error && <Loading>{t("delivery.loading")}</Loading> : !data.deliveries.length ? <Card>
-        <Empty title={filtered ? t("delivery.noMatching") : t("delivery.empty")}
-          icon={filtered ? "search" : "inbox"} action={filtered && <Button variant="outline" className="max-sm:min-h-11" onPress={clearFilters}>{t("taskStatus.clearFilters")}</Button>} />
-      </Card> : <>
-        {pending.length > 0 && <div className="px-2 @min-[58rem]/records:hidden">
-          <Selection text={t("delivery.selectPage")} selected={selectedIds.length === pending.length} partial={selectedIds.length > 0 && selectedIds.length !== pending.length}
-            disabled={Boolean(busy)} onChange={(value) => setSelected(value ? pending.map((item) => item.id) : [])} />
-        </div>}
-        <DataGrid aria-label={t("delivery.list")} className="hidden @min-[58rem]/records:block" data={data.deliveries} columns={columns} getRowId={(item) => item.id} />
-
-        <ListView aria-label={t("delivery.list")} className="delivery-list @min-[58rem]/records:hidden" items={data.deliveries}
-          selectionMode="multiple" selectedKeys={selectedIds} disabledBehavior="selection"
-          disabledKeys={data.deliveries.filter((item) => Boolean(busy) || item.status !== "pending").map((item) => item.id)}
-          onSelectionChange={(keys) => setSelected(keys === "all" ? pending.map((item) => item.id) : [...keys].map(String))}>
-          {(item) => <ListView.Item id={item.id} textValue={item.taskName} className={`items-start p-4 ${item.status === "pending" && !busy ? "delivery-selectable" : ""}`}>
-            <ListView.ItemContent className="min-w-0 flex-1">
-              <div className="grid w-full min-w-0 gap-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                    <ListView.Title className="line-clamp-2 whitespace-normal [overflow-wrap:anywhere]">{item.taskName}</ListView.Title>
-                    <DeliveryBadge item={item} />
-                  </div>
-                  {item.status === "pending" && <DeliveryActions item={item} busy={Boolean(busy)} onEdit={() => setEdit(item)} onCancel={() => setCancel(item)} />}
-                </div>
-                <div className="grid gap-2">
-                  {item.description && <p className="line-clamp-2 text-sm leading-relaxed break-words text-muted">{item.description}</p>}
-                  <DeliveryTimes item={item} />
-                  {item.lastError && item.status !== "sent" && <p className="line-clamp-2 text-xs leading-relaxed break-words text-warning-soft-foreground">{item.lastError}</p>}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="ghost" onPress={() => setDetails(item)}>{t("delivery.details")}</Button>
-                  {item.status === "pending" && item.attempts > 0 && <Button variant="outline" isPending={busy === item.id} isDisabled={Boolean(busy) && busy !== item.id} onPress={() => void mutate(item, "retry")}>{t("delivery.retry")}</Button>}
-                </div>
-              </div>
-            </ListView.ItemContent>
-          </ListView.Item>}
-        </ListView>
-        <Pagination page={data.page} total={data.total} pageSize={PAGE_SIZE} onChange={setPage} />
-      </>}
-    </RecordList>
-
-    <BulkActions count={selectedIds.length} disabled={Boolean(busy)} onClear={() => setSelected([])}>
-      <Button size="sm" variant="ghost" isDisabled={Boolean(busy)} onPress={() => void bulk("retry")}>{t("delivery.retryMany")}</Button>
-      <Button size="sm" variant="danger-soft" isDisabled={Boolean(busy)} onPress={() => setBulkConfirm(true)}>{t("delivery.cancelMany")}</Button>
-    </BulkActions>
-
-    {cancel && <Confirm title={t("delivery.cancelTitle", { name: cancel.taskName })} confirmLabel={t("delivery.cancel")} cancelLabel={t("delivery.keep")} onClose={() => setCancel(null)} onConfirm={() => void mutate(cancel, "cancel")} busy={busy === cancel.id}>
-      <p>{t("delivery.cancelDescription")}</p>
-    </Confirm>}
-    {bulkConfirm && <Confirm title={t("delivery.cancelSelectedTitle")} confirmLabel={t("delivery.cancelMany")} cancelLabel={t("delivery.keep")} onClose={() => setBulkConfirm(false)} onConfirm={() => void bulk("cancel")} busy={busy === "bulk"}>
-      <p>{t("delivery.cancelSelectedDescription")}</p>
-    </Confirm>}
-    {edit && <DeliveryEditor item={edit} onClose={() => setEdit(null)} onSaved={() => {
-      setEdit(null); notify(t("delivery.editedToast")); void Promise.allSettled([refresh(), refreshDashboard()]);
-    }} />}
-    {details && <DeliveryDetails item={data?.deliveries.find((item) => item.id === details.id) ?? details} onClose={() => setDetails(null)} />}
-  </div>;
-}
-
-function DeliveryActions({ item, busy, onEdit, onCancel }: { item: Delivery; busy: boolean; onEdit: () => void; onCancel: () => void }) {
-  const { t } = useTranslations();
-  return <Dropdown>
-    <IconButton icon="more" label={t("delivery.moreNamed", { name: item.taskName })} isDisabled={busy} />
-    <Dropdown.Popover><Dropdown.Menu aria-label={t("common.actions")} onAction={(key) => {
-      if (key === "edit") onEdit();
-      if (key === "cancel") onCancel();
-    }}>
-      <Dropdown.Item id="edit" textValue={t("delivery.editContent")}><Glyph name="edit" /><Label>{t("delivery.editContent")}</Label></Dropdown.Item>
-      <Dropdown.Item id="cancel" variant="danger" textValue={t("delivery.cancel")}><Glyph name="close" /><Label>{t("delivery.cancel")}</Label></Dropdown.Item>
-    </Dropdown.Menu></Dropdown.Popover>
-  </Dropdown>;
-}
-
-function DeliveryTimes({ item }: { item: Delivery }) {
-  const { formatTime } = useTime();
-  const { t } = useTranslations();
-  const timing = item.status === "sent" ? { label: "delivery.receivedAt" as const, value: item.deliveredAt }
-    : item.status === "pending" && !item.manualOnly ? { label: "delivery.nextAttempt" as const, value: item.nextAttemptAt }
-    : item.status === "cancelled" || item.status === "expired" ? { label: "delivery.updatedAt" as const, value: item.updatedAt } : null;
-  return <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-relaxed text-muted tabular-nums">
-    <span>{t("delivery.scheduledAt")}<time dateTime={item.occurrenceAt}>{formatTime(item.occurrenceAt)}</time></span>
-    {timing?.value && <span>{t(timing.label)} <time dateTime={timing.value}>{formatTime(timing.value)}</time></span>}
-  </p>;
-}
-
-function DeliveryEditor({ item, onClose, onSaved }: { item: Delivery; onClose: () => void; onSaved: () => void }) {
-  const { t, locale } = useTranslations();
-  const [title, setTitle] = useState(item.taskName);
-  const [body, setBody] = useState(item.description);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true); setError("");
-    try {
-      await api(`/api/deliveries/${item.id}`, { method: "PATCH", body: JSON.stringify({ title, body, updatedAt: item.updatedAt }) });
-      onSaved();
-    } catch (error) { setError(errorMessage(error, locale)); }
-    finally { setBusy(false); }
-  }
-
-  return <Modal.Backdrop isOpen onOpenChange={(open) => { if (!open && !busy) onClose(); }} isDismissable={!busy} isKeyboardDismissDisabled={busy}>
-    <Modal.Container placement="center" scroll="inside"><Modal.Dialog>
-      <Form onSubmit={save} className="flex min-h-0 flex-col">
-        <Modal.Header><Modal.Heading>{t("delivery.editContent")}</Modal.Heading></Modal.Header>
-        <Modal.Body className="grid content-start gap-4">
-          {error && <Notice>{error}</Notice>}
-          <Field label={t("delivery.messageTitle")} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} required disabled={busy} />
-          <AreaField label={t("delivery.messageBody")} value={body} onChange={(event) => setBody(event.target.value)} maxLength={2000} rows={4} disabled={busy} />
-        </Modal.Body>
-        <Modal.Footer><Button type="button" variant="ghost" isDisabled={busy} onPress={onClose}>{t("common.cancel")}</Button><Button type="submit" isPending={busy}>{t("delivery.saveRetry")}</Button></Modal.Footer>
-      </Form>
-    </Modal.Dialog></Modal.Container>
-  </Modal.Backdrop>;
-}
-
-function DeliveryDetails({ item, onClose }: { item: Delivery; onClose: () => void }) {
-  const { formatTime } = useTime();
-  const { t } = useTranslations();
-  const { data, error, refresh } = useResource<{ attempts: DeliveryAttempt[] }>(`/api/deliveries/${item.id}/attempts`, 5000);
-  const names = { sending: "deliveryStatus.sending", sent: "deliveryStatus.sent", failed: "delivery.attemptFailed", interrupted: "delivery.attemptUnknown" } as const;
-
-  return <Drawer.Backdrop isOpen onOpenChange={(open) => { if (!open) onClose(); }} isDismissable>
-    <Drawer.Content placement="right"><Drawer.Dialog className="detail-drawer">
-      <Drawer.Header className="flex-row items-center justify-between gap-2">
-        <Drawer.Heading>{t("delivery.details")}</Drawer.Heading>
-        <Tooltip delay={350}>
-          <Drawer.CloseTrigger aria-label={t("delivery.closeDetails")} className="static shrink-0 max-sm:size-11" />
-          <Tooltip.Content>{t("delivery.closeDetails")}</Tooltip.Content>
-        </Tooltip>
-      </Drawer.Header>
-      <Drawer.Body className="grid content-start gap-5">
-        <div className="grid gap-3 text-sm">
-          <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold break-words">{item.taskName}</h3><DeliveryBadge item={item} /></div>
-          {item.description && <p className="leading-relaxed break-words whitespace-pre-wrap text-muted">{item.description}</p>}
-          <DeliveryTimes item={item} />
-          <p className="text-xs text-muted tabular-nums">{t("delivery.completedAttempts", { count: item.attempts })}{item.expiresAt ? t("delivery.expires", { time: formatTime(item.expiresAt) }) : ""}</p>
-          {item.lastError && item.status !== "sent" && <Notice kind="warning">{item.lastError}</Notice>}
-          {item.status === "pending" && item.manualOnly && <p className="text-sm leading-relaxed text-muted">{t("delivery.autoRetryStopped")}</p>}
-        </div>
-        <section className="grid gap-3" aria-label={t("delivery.attemptHistory")}>
-          <h3 className="font-semibold">{t("delivery.attemptHistory")}</h3>
-          {error && <Notice action={<Button variant="ghost" onPress={() => void refresh()}>{t("delivery.retryRead")}</Button>}>{error}</Notice>}
-          {!data ? !error && <Loading>{t("delivery.retryRead")}</Loading> : data.attempts.length ? <>
-            <ScrollShadow className="max-h-[42dvh] overflow-y-auto" size={16}>
-              <ol className="grid gap-4">
-                {data.attempts.map((attempt) => <li key={attempt.id} className="grid gap-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Chip variant="soft" color={attempt.outcome === "failed" ? "danger" : attempt.outcome === "interrupted" ? "warning" : attempt.outcome === "sent" ? "success" : "default"}>
-                      <Chip.Label>{t(names[attempt.outcome])}</Chip.Label>
-                    </Chip>
-                    <time className="text-xs text-muted tabular-nums" dateTime={attempt.startedAt}>{formatTime(attempt.startedAt)}</time>
-                  </div>
-                  {attempt.error && <p className="text-sm leading-relaxed break-words text-muted">{attempt.error}</p>}
-                </li>)}
-              </ol>
-            </ScrollShadow>
-          </> : <Empty title={t("delivery.noAttempts")} />}
-        </section>
-      </Drawer.Body>
-    </Drawer.Dialog></Drawer.Content>
-  </Drawer.Backdrop>;
+  return (
+    <Suspense fallback={null}>
+      <DeliveriesPageInner />
+    </Suspense>
+  );
 }

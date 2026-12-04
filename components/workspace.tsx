@@ -1,71 +1,208 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { Button, Toast, toast } from "@heroui/react";
-import { useEffect, useState, type ReactNode } from "react";
-import type { Dashboard, Task } from "@/lib/types";
-import { api, errorMessage } from "@/lib/ui";
-import { Gate } from "./gate";
-import { Shell } from "./nav";
-import { Loading, Notice } from "./primitives";
-import { useResource } from "./use-resource";
-import { WorkspaceContext } from "./workspace-context";
-import { TaskEditor } from "./task-editor";
-import { Glyph } from "./icons";
-import { UnsavedNavigationDialog } from "./unsaved-navigation-dialog";
-import { FloatingScrollbar } from "./floating-scrollbar";
-import { LocaleProvider, useTranslations } from "./locale-provider";
+import { Alert, Button, Spinner, Toast } from "@heroui/react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Locale } from "@/lib/i18n";
+import { SCHEDULE_TIME_ZONE, type AppSettings, type Task } from "@/lib/types";
+import { api, errorMessage } from "@/lib/ui";
+import { AppShell } from "./app-shell";
+import { CommandPalette } from "./command-palette";
+import { Gate, type SessionState } from "./gate";
+import { LocaleProvider, useTranslations } from "./locale-provider";
+import { ReminderDetails } from "./reminder-details";
+import { TaskEditor, type TaskEditorState } from "./task-editor";
+import { ThemeProvider } from "./theme-provider";
+import { UnsavedProvider, useNavigationGuard } from "./use-unsaved";
+import { WorkspaceContext, type WorkspaceContextValue } from "./workspace-context";
 
-export function Workspace({ children, initialLocale }: { children: ReactNode; initialLocale: Locale }) {
-  return <LocaleProvider locale={initialLocale}><WorkspaceContent>{children}</WorkspaceContent></LocaleProvider>;
-}
+function WorkspaceInner({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const { locale, t } = useTranslations();
+  const { guardNavigation } = useNavigationGuard();
 
-function WorkspaceContent({ children }: { children: ReactNode }) {
-  const { t, locale } = useTranslations();
-  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
-  const [initialized, setInitialized] = useState<boolean | null>(null);
-  const [setupEnabled, setSetupEnabled] = useState(false);
-  const [setupTokenRequired, setSetupTokenRequired] = useState(false);
-  const [error, setError] = useState("");
-  async function checkSession() {
+  const [session, setSession] = useState<SessionState | null>(null);
+  const [sessionError, setSessionError] = useState("");
+  const [displayTimeZone, setDisplayTimeZone] = useState(SCHEDULE_TIME_ZONE);
+  const [editorState, setEditorState] = useState<TaskEditorState | null>(null);
+  const [detailTask, setDetailTask] = useState<Task | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+
+  const loadSession = useCallback(async () => {
+    setSessionError("");
     try {
-      const data = await api<{ authenticated: boolean; initialized: boolean; setupEnabled: boolean; setupTokenRequired: boolean }>("/api/session");
-      setError(""); setAuthenticated(data.authenticated); setInitialized(data.initialized); setSetupEnabled(data.setupEnabled); setSetupTokenRequired(data.setupTokenRequired);
-    } catch (error) { setError(errorMessage(error, locale)); }
-  }
-  useEffect(() => {
-    let alive = true;
-    void api<{ authenticated: boolean; initialized: boolean; setupEnabled: boolean; setupTokenRequired: boolean }>("/api/session").then((data) => {
-      if (alive) { setAuthenticated(data.authenticated); setInitialized(data.initialized); setSetupEnabled(data.setupEnabled); setSetupTokenRequired(data.setupTokenRequired); }
-    }).catch((error) => { if (alive) setError(errorMessage(error, locale)); });
-    const expired = () => setAuthenticated(false);
-    window.addEventListener("rubidium:unauthorized", expired);
-    return () => { alive = false; window.removeEventListener("rubidium:unauthorized", expired); };
+      const next = await api<SessionState>("/api/session");
+      setSession(next);
+    } catch (err) {
+      setSessionError(errorMessage(err, locale));
+    }
   }, [locale]);
-  return <>
-    <Toast.Provider placement="top end" />
-    {authenticated === null ? <main className="flex min-h-dvh flex-col items-center justify-center gap-4 px-4">
-      <span className="brand-mark"><Glyph name="bell" size={22} /></span>
-      {error ? <Notice action={<Button variant="ghost" onPress={() => void checkSession()}>{t("common.reconnect")}</Button>}>{error}</Notice> : <Loading>{t("common.openingWorkspace")}</Loading>}
-    </main> : !authenticated ? <Gate setup={initialized === false} setupEnabled={setupEnabled} setupTokenRequired={setupTokenRequired} onAuthed={() => setAuthenticated(true)} /> : <AuthenticatedWorkspace logout={async () => { await api("/api/session", { method: "DELETE" }); setAuthenticated(false); }}>{children}</AuthenticatedWorkspace>}
-  </>;
+
+  useEffect(() => {
+    let cancelled = false;
+    api<SessionState>("/api/session")
+      .then((next) => {
+        if (!cancelled) {
+          setSession(next);
+          setSessionError("");
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setSessionError(errorMessage(err, locale));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [locale]);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setEditorState(null);
+      setDetailTask(null);
+      setCommandOpen(false);
+      setSession((prev) =>
+        prev ? { ...prev, authenticated: false } : null,
+      );
+      void loadSession();
+    };
+    window.addEventListener("rubidium:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("rubidium:unauthorized", onUnauthorized);
+  }, [loadSession]);
+
+  useEffect(() => {
+    if (!session?.authenticated) return;
+    let cancelled = false;
+    api<{ settings: AppSettings }>("/api/settings")
+      .then((res) => {
+        if (!cancelled && res.settings.displayTimeZone) {
+          setDisplayTimeZone(res.settings.displayTimeZone);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.authenticated]);
+
+  const notifyChange = useCallback(() => {
+    window.dispatchEvent(new Event("rubidium:tasks-changed"));
+  }, []);
+
+  const refreshWorkspace = useCallback(() => {
+    setIsSyncing(true);
+    notifyChange();
+    setTimeout(() => setIsSyncing(false), 600);
+  }, [notifyChange]);
+
+  const handleSignOut = useCallback(async () => {
+    await api<{ authenticated: boolean }>("/api/session", { method: "DELETE" });
+    setEditorState(null);
+    setDetailTask(null);
+    setCommandOpen(false);
+    await loadSession();
+  }, [loadSession]);
+
+  const contextValue = useMemo<WorkspaceContextValue>(
+    () => ({
+      openNewReminder: () => setEditorState({ mode: "create" }),
+      openEditReminder: (task) => setEditorState({ mode: "edit", task }),
+      openDuplicateReminder: (task) => setEditorState({ mode: "duplicate", task }),
+      openReminderDetails: (task) => setDetailTask(task),
+      openCommandPalette: () => setCommandOpen(true),
+      refreshWorkspace,
+      notifyChange,
+    }),
+    [notifyChange, refreshWorkspace],
+  );
+
+  if (sessionError && !session) {
+    return (
+      <div className="bg-background flex min-h-dvh items-center justify-center p-6">
+        <div className="w-full max-w-md">
+          <Alert status="danger">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Title>{t("common.workspaceUnavailable")}</Alert.Title>
+              <Alert.Description>{sessionError}</Alert.Description>
+              <Button className="mt-3" size="sm" variant="primary" onPress={loadSession}>
+                {t("common.retry")}
+              </Button>
+            </Alert.Content>
+          </Alert>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className="bg-background flex min-h-dvh flex-col items-center justify-center gap-3 p-6">
+        <Spinner size="md" />
+        <span className="text-muted text-sm">{t("common.openingWorkspace")}</span>
+      </div>
+    );
+  }
+
+  if (!session.authenticated) {
+    return <Gate session={session} onAuthenticated={loadSession} />;
+  }
+
+  return (
+    <WorkspaceContext.Provider value={contextValue}>
+      <AppShell
+        isSyncing={isSyncing}
+        onNewReminder={contextValue.openNewReminder}
+        onOpenCommandPalette={contextValue.openCommandPalette}
+        onRefresh={refreshWorkspace}
+        onSignOut={handleSignOut}
+      >
+        {children}
+      </AppShell>
+
+      <TaskEditor
+        editorState={editorState}
+        onClose={() => setEditorState(null)}
+        onOpenChannelSettings={() =>
+          guardNavigation(() => router.push("/settings?tab=channels"))
+        }
+        onSaved={notifyChange}
+      />
+
+      <ReminderDetails
+        displayTimeZone={displayTimeZone}
+        task={detailTask}
+        onChanged={notifyChange}
+        onClose={() => setDetailTask(null)}
+        onDuplicate={contextValue.openDuplicateReminder}
+        onEdit={contextValue.openEditReminder}
+      />
+
+      <CommandPalette
+        isOpen={commandOpen}
+        onNewReminder={contextValue.openNewReminder}
+        onOpenChange={setCommandOpen}
+        onRefresh={refreshWorkspace}
+      />
+    </WorkspaceContext.Provider>
+  );
 }
 
-function AuthenticatedWorkspace({ children, logout }: { children: ReactNode; logout: () => Promise<void> }) {
-  const { t } = useTranslations();
-  const path = usePathname();
-  const { data: dashboard, error, refresh } = useResource<Dashboard>("/api/overview", path === "/" ? 15_000 : 60_000);
-  const [editor, setEditor] = useState<{ task?: Task; duplicate?: boolean } | null>(null);
-  return <WorkspaceContext.Provider value={{ dashboard, error, refresh, logout, openTask: (task, duplicate) => setEditor({ task, duplicate }), notify: (message, kind = "success") => { if (kind === "error") toast.danger(message); else toast.success(message); } }}>
-    <FloatingScrollbar />
-    <Shell>
-      {error && <div className="mb-6"><Notice action={<Button variant="ghost" onPress={() => void refresh()}>{t("common.retry")}</Button>}>
-        <p>{dashboard ? t("common.syncUnavailable") : t("common.workspaceUnavailable")}</p><p>{error}</p>
-      </Notice></div>}
-      {children}
-    </Shell>
-    {editor && <TaskEditor task={editor.task} duplicate={editor.duplicate} onClose={() => setEditor(null)} />}
-    <UnsavedNavigationDialog />
-  </WorkspaceContext.Provider>;
+export function Workspace({
+  initialLocale,
+  children,
+}: {
+  initialLocale: Locale;
+  children: ReactNode;
+}) {
+  return (
+    <LocaleProvider locale={initialLocale}>
+      <ThemeProvider>
+        <Toast.Provider placement="bottom end" />
+        <UnsavedProvider>
+          <WorkspaceInner>{children}</WorkspaceInner>
+        </UnsavedProvider>
+      </ThemeProvider>
+    </LocaleProvider>
+  );
 }
