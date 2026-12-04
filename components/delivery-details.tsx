@@ -15,6 +15,7 @@ import {
   Surface,
   TextArea,
   TextField,
+  Tooltip,
   toast,
 } from "@heroui/react";
 import { EmptyState, Timeline } from "@heroui-pro/react";
@@ -338,7 +339,12 @@ function DeliveryDetailsInner({
                         {t("delivery.messageBody")}
                       </span>
                       {delivery.status === "pending" && (
-                        <Button size="sm" variant="outline" onPress={() => setEditMode(true)}>
+                        <Button
+                          className="bg-surface"
+                          size="sm"
+                          variant="outline"
+                          onPress={() => setEditMode(true)}
+                        >
                           <Glyph name="edit" size={13} />
                           {t("delivery.editContent")}
                         </Button>
@@ -398,15 +404,19 @@ function DeliveryDetailsInner({
                     <h3 className="text-foreground text-sm font-semibold">
                       {t("delivery.attemptHistory")}
                     </h3>
-                    <Button
-                      isDisabled={attemptsLoading}
-                      size="sm"
-                      variant="ghost"
-                      onPress={() => void loadAttempts(delivery.id)}
-                    >
-                      <Glyph name="refresh" size={13} />
-                      {t("common.retry")}
-                    </Button>
+                    <Tooltip delay={350}>
+                      <Button
+                        isIconOnly
+                        aria-label={t("nav.refresh")}
+                        isDisabled={attemptsLoading}
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => void loadAttempts(delivery.id)}
+                      >
+                        <Glyph name="refresh" size={14} />
+                      </Button>
+                      <Tooltip.Content>{t("nav.refresh")}</Tooltip.Content>
+                    </Tooltip>
                   </div>
 
                   {attemptsLoading ? (

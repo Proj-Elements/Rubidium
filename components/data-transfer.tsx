@@ -353,7 +353,7 @@ export function DataTransfer({
               <Modal.Heading>{t("transfer.exportTitle")}</Modal.Heading>
               <Modal.CloseTrigger aria-label={t("transfer.closeExport")} />
             </Modal.Header>
-            <Form onSubmit={handleExport}>
+            <Form className="mt-3" onSubmit={handleExport}>
               <Modal.Body className="flex flex-col gap-4">
                 {exportError && (
                   <Alert status="danger">
@@ -404,7 +404,7 @@ export function DataTransfer({
               <Modal.Heading>{t("transfer.importTitle")}</Modal.Heading>
               <Modal.CloseTrigger aria-label={t("transfer.closeImport")} />
             </Modal.Header>
-            <Form onSubmit={handleImportContinue}>
+            <Form className="mt-3" onSubmit={handleImportContinue}>
               <Modal.Body className="flex flex-col gap-4">
                 {importError && (
                   <Alert status="danger">
@@ -530,7 +530,7 @@ export function DataTransfer({
               <Modal.CloseTrigger />
             </Modal.Header>
             {selectedAudit && (
-              <Modal.Body className="flex flex-col gap-3">
+              <Modal.Body className="mt-3 flex flex-col gap-3">
                 <div className="text-sm font-semibold">
                   {AUDIT_ACTION_KEYS[selectedAudit.action]
                     ? t(AUDIT_ACTION_KEYS[selectedAudit.action])

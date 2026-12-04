@@ -341,6 +341,7 @@ export function SecurityManager({
                   variant="primary"
                 />
                 <Button
+                  className="bg-surface"
                   size="md"
                   variant="outline"
                   onPress={() => void copyText(mcpAddress, t("security.mcpCopied"))}
@@ -408,50 +409,52 @@ export function SecurityManager({
           </Alert>
         )}
 
-        <Form
-          className="grid grid-cols-1 items-end gap-3 md:grid-cols-[minmax(0,1.4fr)_auto_10rem_auto]"
-          onSubmit={handleCreateToken}
-        >
-          <TextField fullWidth isRequired maxLength={80} value={tokenName} onChange={setTokenName}>
-            <Label>{t("security.credentialName")}</Label>
-            <Input placeholder="MCP Client" variant="secondary" />
-          </TextField>
-
-          <div className="flex flex-col gap-1">
-            <Label>{t("security.permission")}</Label>
-            <Segment
-              className="rb-segment-h9"
-              selectedKey={tokenScope}
-              onSelectionChange={(key) => setTokenScope(String(key) as "read" | "write")}
-            >
-              <Segment.Item id="read">{t("security.readOnly")}</Segment.Item>
-              <Segment.Item id="write">{t("security.readWrite")}</Segment.Item>
-            </Segment>
-          </div>
-
-          <NumberField
-            fullWidth
-            maxValue={365}
-            minValue={0}
-            value={tokenDays}
-            variant="secondary"
-            onChange={(val) => setTokenDays(Number.isFinite(val) ? val : 0)}
+        <div className="flex flex-col gap-2">
+          <Form
+            className="grid grid-cols-1 items-end gap-3 md:grid-cols-[minmax(0,1.4fr)_auto_10rem_auto]"
+            onSubmit={handleCreateToken}
           >
-            <Label>{t("security.validDays")}</Label>
-            <NumberField.Group>
-              <NumberField.DecrementButton />
-              <NumberField.Input />
-              <NumberField.IncrementButton />
-            </NumberField.Group>
-          </NumberField>
+            <TextField fullWidth isRequired maxLength={80} value={tokenName} onChange={setTokenName}>
+              <Label>{t("security.credentialName")}</Label>
+              <Input placeholder="MCP Client" variant="secondary" />
+            </TextField>
 
-          <Button isPending={creatingToken} size="md" type="submit" variant="primary">
-            <Glyph name="key" size={14} />
-            {t("security.create")}
-          </Button>
-        </Form>
+            <div className="flex flex-col gap-1">
+              <Label>{t("security.permission")}</Label>
+              <Segment
+                className="rb-segment-h9"
+                selectedKey={tokenScope}
+                onSelectionChange={(key) => setTokenScope(String(key) as "read" | "write")}
+              >
+                <Segment.Item id="read">{t("security.readOnly")}</Segment.Item>
+                <Segment.Item id="write">{t("security.readWrite")}</Segment.Item>
+              </Segment>
+            </div>
 
-        <Description className="text-muted text-xs">{t("security.expiryHelp")}</Description>
+            <NumberField
+              fullWidth
+              maxValue={365}
+              minValue={0}
+              value={tokenDays}
+              variant="secondary"
+              onChange={(val) => setTokenDays(Number.isFinite(val) ? val : 0)}
+            >
+              <Label>{t("security.validDays")}</Label>
+              <NumberField.Group>
+                <NumberField.DecrementButton />
+                <NumberField.Input />
+                <NumberField.IncrementButton />
+              </NumberField.Group>
+            </NumberField>
+
+            <Button isPending={creatingToken} size="md" type="submit" variant="primary">
+              <Glyph name="key" size={14} />
+              {t("security.create")}
+            </Button>
+          </Form>
+
+          <Description className="text-muted text-xs">{t("security.expiryHelp")}</Description>
+        </div>
 
         {loading && !data ? (
           <Skeleton className="h-24 w-full rounded-xl" />

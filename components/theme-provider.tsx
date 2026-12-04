@@ -138,14 +138,17 @@ export function ThemeToggle({
           <Dropdown.Item id="system" textValue={t("theme.system")}>
             <Glyph name="display" size={15} className="text-muted" />
             <Label>{t("theme.system")}</Label>
+            <Dropdown.ItemIndicator />
           </Dropdown.Item>
           <Dropdown.Item id="light" textValue={t("theme.light")}>
             <Glyph name="sun" size={15} className="text-muted" />
             <Label>{t("theme.light")}</Label>
+            <Dropdown.ItemIndicator />
           </Dropdown.Item>
           <Dropdown.Item id="dark" textValue={t("theme.dark")}>
             <Glyph name="moon" size={15} className="text-muted" />
             <Label>{t("theme.dark")}</Label>
+            <Dropdown.ItemIndicator />
           </Dropdown.Item>
         </Dropdown.Menu>
       </Dropdown.Popover>

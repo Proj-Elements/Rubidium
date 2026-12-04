@@ -683,10 +683,10 @@ function TaskEditorInner({
                       )}
                     </div>
 
-                    <Accordion variant="default">
+                    <Accordion className="rb-accordion-flush" variant="default">
                       <Accordion.Item id="advanced">
                         <Accordion.Heading>
-                          <Accordion.Trigger className="px-0">
+                          <Accordion.Trigger>
                             <span className="flex items-center gap-2 text-sm font-medium">
                               <Glyph name="sliders" size={15} className="text-muted" />
                               {t("reminder.advanced")}
@@ -695,7 +695,7 @@ function TaskEditorInner({
                           </Accordion.Trigger>
                         </Accordion.Heading>
                         <Accordion.Panel>
-                          <Accordion.Body className="flex flex-col gap-4 px-0 pt-2">
+                          <Accordion.Body className="flex flex-col gap-4 pt-2">
                             <TimeZonePicker
                               id="task-timezone"
                               label={t("reminder.timeZone")}

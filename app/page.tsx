@@ -307,9 +307,9 @@ export default function OverviewPage() {
                 </KPI.Icon>
                 <KPI.Title className="text-xs sm:text-sm">{t("overview.activeReminders")}</KPI.Title>
               </KPI.Header>
-              <KPI.Content>
+              <KPI.Content className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                 <KPI.Value className="tabular-nums" maximumFractionDigits={0} value={data.stats.active} />
-                <span className="text-muted text-xs tabular-nums">
+                <span className="text-muted text-xs whitespace-nowrap tabular-nums">
                   {tx("overview.pausedCount", { count: data.stats.paused })}
                 </span>
               </KPI.Content>
@@ -322,9 +322,9 @@ export default function OverviewPage() {
                 </KPI.Icon>
                 <KPI.Title className="text-xs sm:text-sm">{t("overview.deliveredToday")}</KPI.Title>
               </KPI.Header>
-              <KPI.Content>
+              <KPI.Content className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                 <KPI.Value className="tabular-nums" maximumFractionDigits={0} value={data.stats.todaySent} />
-                <span className="text-muted text-xs tabular-nums">
+                <span className="text-muted text-xs whitespace-nowrap tabular-nums">
                   {tx("overview.totalVolume", { count: data.stats.totalSent })}
                 </span>
               </KPI.Content>
@@ -340,9 +340,9 @@ export default function OverviewPage() {
                 </KPI.Icon>
                 <KPI.Title className="text-xs sm:text-sm">{t("overview.pendingDeliveries")}</KPI.Title>
               </KPI.Header>
-              <KPI.Content>
+              <KPI.Content className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                 <KPI.Value className="tabular-nums" maximumFractionDigits={0} value={data.deliveries.pending} />
-                <span className="text-muted text-xs tabular-nums">
+                <span className="text-muted text-xs whitespace-nowrap tabular-nums">
                   {data.deliveries.retrying > 0
                     ? `${t("overview.retrying")}: ${data.deliveries.retrying}`
                     : tx("overview.activeQueueHealthy")}
@@ -357,13 +357,13 @@ export default function OverviewPage() {
                 </KPI.Icon>
                 <KPI.Title className="text-xs sm:text-sm">{t("overview.nextSevenDays")}</KPI.Title>
               </KPI.Header>
-              <KPI.Content>
+              <KPI.Content className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                 <KPI.Value
                   className="tabular-nums"
                   maximumFractionDigits={0}
                   value={sevenDayScheduledTotal}
                 />
-                <span className="text-muted text-xs tabular-nums">
+                <span className="text-muted text-xs whitespace-nowrap tabular-nums">
                   {tx("overview.sevenDayDeliveries")}: {sevenDayActivityTotal}
                 </span>
               </KPI.Content>

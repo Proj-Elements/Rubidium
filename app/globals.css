@@ -381,6 +381,17 @@
     height: 0.9375rem;
   }
 
+  /* Accordion inside cards/drawers: strip inner px-4 indent so expanded inputs align flush with sibling fields */
+  .rb-accordion-flush .accordion__trigger {
+    padding-inline: 0;
+    padding-block: 0.75rem;
+  }
+
+  .rb-accordion-flush .accordion__body-inner {
+    padding-inline: 0;
+    padding-bottom: 0.25rem;
+  }
+
   /* Ensure Chip without explicit Chip.Label still gets crisp horizontal breathing room */
   .chip--sm {
     padding-inline: 0.5rem;

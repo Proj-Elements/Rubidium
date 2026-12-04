@@ -62,12 +62,15 @@ export function LanguageSwitcher({
         >
           <Dropdown.Item id="zh-CN" textValue={t("language.simplifiedChineseNative")}>
             <Label>{t("language.simplifiedChineseNative")}</Label>
+            <Dropdown.ItemIndicator />
           </Dropdown.Item>
           <Dropdown.Item id="zh-TW" textValue={t("language.traditionalChineseNative")}>
             <Label>{t("language.traditionalChineseNative")}</Label>
+            <Dropdown.ItemIndicator />
           </Dropdown.Item>
           <Dropdown.Item id="en" textValue={t("language.englishNative")}>
             <Label>{t("language.englishNative")}</Label>
+            <Dropdown.ItemIndicator />
           </Dropdown.Item>
         </Dropdown.Menu>
       </Dropdown.Popover>

@@ -152,7 +152,7 @@ export function AppShell({
 
               <Navbar.Spacer />
 
-              <Navbar.Content className="gap-2">
+              <Navbar.Content className="gap-1 sm:gap-2">
                 <Button
                   aria-label={tx("shell.quickActions")}
                   className="bg-surface/90 text-muted hover:text-foreground border-border/80 hidden h-9 w-52 justify-between rounded-full border px-3.5 text-xs font-normal shadow-xs sm:inline-flex md:w-64"

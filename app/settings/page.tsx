@@ -262,10 +262,10 @@ function SettingsPageInner() {
                       <Input variant="secondary" />
                     </TextField>
 
-                    <Accordion variant="default">
+                    <Accordion className="rb-accordion-flush" variant="default">
                       <Accordion.Item id="more-options">
                         <Accordion.Heading>
-                          <Accordion.Trigger className="px-0">
+                          <Accordion.Trigger>
                             <span className="text-sm font-medium">
                               {t("settings.moreOptions")}
                             </span>
@@ -273,7 +273,7 @@ function SettingsPageInner() {
                           </Accordion.Trigger>
                         </Accordion.Heading>
                         <Accordion.Panel>
-                          <Accordion.Body className="flex flex-col gap-3 px-0 pt-2">
+                          <Accordion.Body className="flex flex-col gap-3 pt-2">
                             <TextField
                               fullWidth
                               maxLength={100}
