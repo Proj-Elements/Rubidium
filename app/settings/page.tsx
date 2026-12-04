@@ -17,7 +17,7 @@ import {
   toast,
 } from "@heroui/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ChannelManager } from "@/components/channel-manager";
 import { DataTransfer } from "@/components/data-transfer";
 import { Glyph } from "@/components/icons";
@@ -26,6 +26,7 @@ import { SecurityManager } from "@/components/security-manager";
 import { TimeZonePicker } from "@/components/time-zone-picker";
 import { useNavigationGuard, useUnsavedGuard } from "@/components/use-unsaved";
 import { useWorkspace } from "@/components/workspace-context";
+import { settingsFields } from "@/lib/contracts";
 import { DEFAULT_SETTINGS, SCHEDULE_TIME_ZONE, type AppSettings } from "@/lib/types";
 import { api, errorMessage } from "@/lib/ui";
 
@@ -37,6 +38,7 @@ function SettingsPageInner() {
   const { locale, t, tx } = useTranslations();
   const { guardNavigation } = useNavigationGuard();
   const { notifyChange } = useWorkspace();
+  const localeRef = useRef(locale);
 
   const rawTab = searchParams.get("tab") as SettingsTab | null;
   const activeTab: SettingsTab =
@@ -45,8 +47,11 @@ function SettingsPageInner() {
       : "channels";
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [baselineJson, setBaselineJson] = useState("");
-  const [revision, setRevision] = useState(1);
+  const settingsRef = useRef(DEFAULT_SETTINGS);
+  const [baselineSettings, setBaselineSettings] = useState<AppSettings | null>(null);
+  const baselineSettingsRef = useRef<AppSettings | null>(null);
+  const revisionRef = useRef(1);
+  const savingRef = useRef(false);
   const [dataDir, setDataDir] = useState("");
   const [loadingSettings, setLoadingSettings] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -56,6 +61,16 @@ function SettingsPageInner() {
   const [confirmCleanOpen, setConfirmCleanOpen] = useState(false);
   const [cleaning, setCleaning] = useState(false);
 
+  useEffect(() => {
+    localeRef.current = locale;
+  }, [locale]);
+
+  function updateSettings(update: (current: AppSettings) => AppSettings) {
+    const next = update(settingsRef.current);
+    settingsRef.current = next;
+    setSettings(next);
+  }
+
   const reloadSettings = useCallback(async () => {
     setLoadingSettings(true);
     setLoadError("");
@@ -64,30 +79,34 @@ function SettingsPageInner() {
       const res = await api<{ settings: AppSettings; revision: number; dataDir: string }>(
         "/api/settings",
       );
+      settingsRef.current = res.settings;
       setSettings(res.settings);
-      setBaselineJson(JSON.stringify(res.settings));
-      setRevision(res.revision);
+      baselineSettingsRef.current = res.settings;
+      setBaselineSettings(res.settings);
+      revisionRef.current = res.revision;
       setDataDir(res.dataDir);
     } catch (err) {
-      setLoadError(errorMessage(err, locale));
+      setLoadError(errorMessage(err, localeRef.current));
     } finally {
       setLoadingSettings(false);
     }
-  }, [locale]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     api<{ settings: AppSettings; revision: number; dataDir: string }>("/api/settings")
       .then((res) => {
         if (cancelled) return;
+        settingsRef.current = res.settings;
         setSettings(res.settings);
-        setBaselineJson(JSON.stringify(res.settings));
-        setRevision(res.revision);
+        baselineSettingsRef.current = res.settings;
+        setBaselineSettings(res.settings);
+        revisionRef.current = res.revision;
         setDataDir(res.dataDir);
         setLoadError("");
       })
       .catch((err) => {
-        if (!cancelled) setLoadError(errorMessage(err, locale));
+        if (!cancelled) setLoadError(errorMessage(err, localeRef.current));
       })
       .finally(() => {
         if (!cancelled) setLoadingSettings(false);
@@ -95,22 +114,54 @@ function SettingsPageInner() {
     return () => {
       cancelled = true;
     };
-  }, [locale]);
+  }, []);
 
-  const isDirty = baselineJson !== "" && JSON.stringify(settings) !== baselineJson;
+  const isDirty = baselineSettings !== null && JSON.stringify(settings) !== JSON.stringify(baselineSettings);
   useUnsavedGuard("settings-preferences", isDirty);
 
   async function saveSettings(kind: "preferences" | "retention") {
+    if (savingRef.current) return;
+    const baseline = baselineSettingsRef.current;
+    if (!baseline) return;
+
     const setBusy = kind === "preferences" ? setSavingPreferences : setSavingRetention;
+    const committedFields: Partial<AppSettings> = kind === "preferences"
+      ? {
+          title: settings.title,
+          sound: settings.sound,
+          group: settings.group,
+          icon: settings.icon,
+          displayTimeZone: settings.displayTimeZone,
+        }
+      : { historyRetentionDays: settings.historyRetentionDays };
+    const submittedSettings = { ...baseline, ...committedFields };
+    const parsedSettings = settingsFields.safeParse(submittedSettings);
+    const requestSettings = parsedSettings.success ? parsedSettings.data : submittedSettings;
+
+    savingRef.current = true;
     setBusy(true);
     setConflict(false);
     try {
       const res = await api<{ saved: boolean; revision: number }>("/api/settings", {
         method: "PUT",
-        body: JSON.stringify({ ...settings, revision }),
+        body: JSON.stringify({ ...requestSettings, revision: revisionRef.current }),
       });
-      setRevision(res.revision);
-      setBaselineJson(JSON.stringify(settings));
+      const nextBaseline = { ...baselineSettingsRef.current! };
+      for (const key of Object.keys(committedFields) as Array<keyof AppSettings>) {
+        Object.assign(nextBaseline, { [key]: requestSettings[key] });
+      }
+      baselineSettingsRef.current = nextBaseline;
+      setBaselineSettings(nextBaseline);
+      revisionRef.current = res.revision;
+      updateSettings((current) => {
+        const next = { ...current };
+        for (const key of Object.keys(committedFields) as Array<keyof AppSettings>) {
+          if (Object.is(current[key], settings[key])) {
+            Object.assign(next, { [key]: requestSettings[key] });
+          }
+        }
+        return next;
+      });
       toast.success(
         kind === "preferences" ? t("settings.preferencesSaved") : t("settings.retentionSaved"),
       );
@@ -122,6 +173,7 @@ function SettingsPageInner() {
       }
       toast.danger(errorMessage(err, locale));
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
   }
@@ -247,7 +299,7 @@ function SettingsPageInner() {
                       value={displayTimeZone}
                       variant="secondary"
                       onChange={(zone) =>
-                        setSettings((prev) => ({ ...prev, displayTimeZone: zone }))
+                        updateSettings((prev) => ({ ...prev, displayTimeZone: zone }))
                       }
                     />
 
@@ -256,7 +308,7 @@ function SettingsPageInner() {
                       isRequired
                       maxLength={100}
                       value={settings.title}
-                      onChange={(title) => setSettings((prev) => ({ ...prev, title }))}
+                      onChange={(title) => updateSettings((prev) => ({ ...prev, title }))}
                     >
                       <Label>{t("settings.defaultTitle")}</Label>
                       <Input variant="secondary" />
@@ -278,7 +330,7 @@ function SettingsPageInner() {
                               fullWidth
                               maxLength={100}
                               value={settings.group}
-                              onChange={(group) => setSettings((prev) => ({ ...prev, group }))}
+                              onChange={(group) => updateSettings((prev) => ({ ...prev, group }))}
                             >
                               <Label>{t("settings.defaultGroup")}</Label>
                               <Input placeholder="Rubidium" variant="secondary" />
@@ -288,7 +340,7 @@ function SettingsPageInner() {
                               fullWidth
                               maxLength={80}
                               value={settings.sound}
-                              onChange={(sound) => setSettings((prev) => ({ ...prev, sound }))}
+                              onChange={(sound) => updateSettings((prev) => ({ ...prev, sound }))}
                             >
                               <Label>{t("settings.defaultSound")}</Label>
                               <Input placeholder="1107" variant="secondary" />
@@ -298,7 +350,7 @@ function SettingsPageInner() {
                               fullWidth
                               maxLength={300}
                               value={settings.icon}
-                              onChange={(icon) => setSettings((prev) => ({ ...prev, icon }))}
+                              onChange={(icon) => updateSettings((prev) => ({ ...prev, icon }))}
                             >
                               <Label>{t("settings.defaultIcon")}</Label>
                               <Input
@@ -314,6 +366,7 @@ function SettingsPageInner() {
 
                     <div>
                       <Button
+                        isDisabled={savingPreferences || savingRetention}
                         isPending={savingPreferences}
                         size="md"
                         type="submit"
@@ -351,7 +404,7 @@ function SettingsPageInner() {
                         value={settings.historyRetentionDays}
                         variant="secondary"
                         onChange={(val) =>
-                          setSettings((prev) => ({
+                          updateSettings((prev) => ({
                             ...prev,
                             historyRetentionDays: Number.isFinite(val) ? Math.max(0, val) : 0,
                           }))
@@ -366,6 +419,7 @@ function SettingsPageInner() {
                       </NumberField>
 
                       <Button
+                        isDisabled={savingPreferences || savingRetention}
                         isPending={savingRetention}
                         size="md"
                         type="submit"
