@@ -153,7 +153,7 @@ function paginationValue(value: Record<string, unknown>): boolean {
     && Number.isSafeInteger(value.pageSize) && Number(value.pageSize) > 0 && Number(value.pageSize) <= 50;
 }
 
-export function validApiPayload(url: string, data: unknown): boolean {
+export function validApiPayload(url: string, data: unknown, method = "GET"): boolean {
   if (!objectValue(data)) return false;
   const object = data;
   const path = url.split("?")[0];
@@ -180,10 +180,15 @@ export function validApiPayload(url: string, data: unknown): boolean {
     return objectValue(object.settings) && settingsFields.safeParse(object.settings).success && typeof object.settings.historyRetentionDays === "number"
       && typeof object.dataDir === "string";
   }
-  if (path === "/api/tasks" || /^\/api\/tasks\/[^/]+$/.test(path)) {
-    if ("task" in object) return taskValue(object.task);
-    if (object.archived === true || object.deleted === true || bulkResultsValue(object.results)) return true;
-    return Array.isArray(object.tasks) && object.tasks.every(taskValue) && (!("total" in object) || paginationValue(object));
+  if (path === "/api/tasks") {
+    if (method === "POST") return taskValue(object.task);
+    if (method === "PATCH" || method === "DELETE") return bulkResultsValue(object.results);
+    return Array.isArray(object.tasks) && object.tasks.every(taskValue) && (! ("total" in object) || paginationValue(object));
+  }
+  if (/^\/api\/tasks\/[^/]+$/.test(path)) {
+    if (method === "DELETE") return object.archived === true || object.deleted === true;
+    if (method === "GET" || method === "PUT" || method === "PATCH") return taskValue(object.task);
+    return false;
   }
   if (path === "/api/deliveries") return nonNegativeInteger(object.removed)
     || bulkResultsValue(object.results)
@@ -246,7 +251,7 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
       ? data.errorValues as MessageValues : undefined;
     throw new ApiError(typeof data?.error === "string" ? data.error : `请求失败 (${response.status})`, response.status, key ? { key, values } : undefined);
   }
-  if (!validApiPayload(url, data)) throw new ApiError("服务响应格式无效，请重新同步", response.status, { key: "errors.invalidPayload" });
+  if (!validApiPayload(url, data, (init?.method ?? "GET").toUpperCase())) throw new ApiError("服务响应格式无效，请重新同步", response.status, { key: "errors.invalidPayload" });
   return data;
   } finally { clearTimeout(timer); }
 }

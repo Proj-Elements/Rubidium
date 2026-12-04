@@ -61,14 +61,20 @@ test("API success validation rejects malformed schedule pages", async (context) 
 });
 
 test("bulk success validation requires a boolean outcome for every result", async (context) => {
-  context.mock.method(globalThis, "fetch", async () => Response.json({ results: [{ id: "reminder", success: "false" }] }));
+  context.mock.method(globalThis, "fetch", async (input: string | URL | Request) =>
+    Response.json(String(input).includes("/api/tasks/") ? { deleted: true } : { results: [{ id: "reminder", success: "false" }] }));
   for (const path of ["/api/tasks", "/api/deliveries"]) {
-    assert.equal(validApiPayload(path, { results: [{ id: "reminder", success: false }] }), true);
-    await assert.rejects(api(path), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
-    assert.equal(validApiPayload(path, { results: [null] }), false);
-    assert.equal(validApiPayload(path, { results: [{ id: "", success: true }] }), false);
-    assert.equal(validApiPayload(path, { results: [{ id: "reminder", success: true }, { id: "reminder", success: true }] }), false);
+    const method = path === "/api/tasks" ? "PATCH" : "DELETE";
+    assert.equal(validApiPayload(path, { results: [{ id: "reminder", success: false }] }, method), true);
+    await assert.rejects(api(path, { method }), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
+    assert.equal(validApiPayload(path, { results: [null] }, method), false);
+    assert.equal(validApiPayload(path, { results: [{ id: "", success: true }] }, method), false);
+    assert.equal(validApiPayload(path, { results: [{ id: "reminder", success: true }, { id: "reminder", success: true }] }, method), false);
   }
+  assert.equal(validApiPayload("/api/tasks/one", { deleted: true }), false);
+  assert.equal(validApiPayload("/api/tasks/one", { results: [] }), false);
+  assert.equal(validApiPayload("/api/tasks/one", { archived: true }, "DELETE"), true);
+  await assert.rejects(api("/api/tasks/one"), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
 });
 
 test("security payloads cannot pass invalid expiry times or incomplete rows to rendering", () => {
