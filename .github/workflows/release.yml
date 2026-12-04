@@ -13,9 +13,58 @@ env:
   TZ: Asia/Shanghai
 
 jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.22.2"
+      - name: Install locked packages without lifecycle scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Audit all and production dependencies
+        run: |
+          set -euo pipefail
+          pnpm audit --audit-level low
+          pnpm audit --prod --audit-level low
+
+  event-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Reject untrusted manual release refs
+        env:
+          EVENT: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          set -euo pipefail
+          if test "$EVENT" = workflow_dispatch; then
+            test "$REPOSITORY" = "Proj-Elements/Rubidium"
+            test "$REF" = refs/heads/main
+            test "$REF_PROTECTED" = true
+          else
+            test "$EVENT" = push
+            test "$REF_TYPE" = tag
+            case "$REF" in refs/tags/v*) ;; *) echo '::error::Release tags must start with v'; exit 1 ;; esac
+          fi
+
   verify:
+    needs: [audit, event-guard]
+    if: (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || (github.repository == 'Proj-Elements/Rubidium' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment: licensed-build
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -72,6 +121,7 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    environment: licensed-build
     permissions:
       contents: read
       packages: write

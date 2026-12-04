@@ -1,0 +1,15 @@
+# CI and contributor checks
+
+CI selects the unit and browser modules that own each changed source path. Dependency manifests, lockfiles, installer inputs and CI/release workflows also run full and production `pnpm audit` checks. Public validation installs locked packages with lifecycle scripts disabled; it does not download or copy licensed HeroUI Pro artifacts.
+
+The existing `checks` status remains the aggregate candidate gate; repository administrators control whether branch protection requires it. If source, browser or container verification is selected, CI runs it only for a push to the protected canonical `main` branch through the `licensed-build` environment. An untrusted pull request, task-branch push or merge-queue candidate still runs its secret-free unit checks and any selected dependency audit, but the aggregate deliberately fails with `UNVERIFIED` rather than implying that an app build or browser/container test passed. Whole-application typechecking and linting also run in the licensed job because public package placeholders do not provide the full Pro API.
+
+Before enabling this workflow, configure the GitHub `licensed-build` environment with `HEROUI_KEY` as an environment secret, restrict deployment branches to protected `main` and release tags (`v*`), and require an independent reviewer for deployment approval. Remove any repository-level `HEROUI_KEY` secret. Do not expose this environment or a licensed artifact/cache to pull-request or merge-queue code. A safe pre-merge licensed validation path for untrusted candidates is not provided by this repository; until one exists, changes needing that validation cannot receive a green `checks` status before merge.
+
+Release verification runs the full and production dependency audits before licensed setup and image publication. `workflow_dispatch` can use the licensed release path only from the protected canonical `main` branch; tagged releases must first verify that the annotated tag points to a commit on `main`.
+
+Audits block on low or higher advisories in both development and production dependencies, and on registry errors. They run independently of affected unit checks; documentation-only or unrelated implementation changes do not trigger another dependency audit. A passing audit does not verify the integrity of the separately downloaded licensed payload.
+
+No licensed dependency cache or build artifact is shared with untrusted runs. The separate `release-candidate.yml` workflow has not been migrated to this environment and will not receive an environment-only key; its migration needs a separate change. These environment protections must be configured on GitHub before credential isolation can be considered enforced against edits to workflow YAML. Do not bypass an existing required check to merge an unverified candidate.
+
+For a focused local browser run with licensed dependencies already installed, use `pnpm exec playwright test tests/browser/workspace.spec.ts` (substitute the owning spec). Avoid `pnpm test:browser -- file`, which can select the whole browser suite with pnpm 12.

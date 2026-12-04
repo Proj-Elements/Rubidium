@@ -55,7 +55,7 @@ test("UI-only changes build the app without running backend suites", () => {
 
 test("scheduler changes select owning workflows and restart tests", () => {
   assert.deepEqual(selectChecks(["lib/scheduler.ts"]), {
-    tests: ["tests/backend-review.test.ts", "tests/beta-notification.test.ts", "tests/ntfy.test.ts", "tests/persistence.test.ts", "tests/repairs.test.ts", "tests/scheduler.test.ts", "tests/shutdown.test.mjs", "tests/workflow.test.ts"],
+    tests: ["tests/api.test.ts", "tests/backend-review.test.ts", "tests/beta-notification.test.ts", "tests/ntfy.test.ts", "tests/persistence.test.ts", "tests/repairs.test.ts", "tests/scheduler.test.ts", "tests/shutdown.test.mjs", "tests/workflow.test.ts"],
     source: true,
     container: true,
     browser: false,
@@ -96,6 +96,18 @@ test("documentation-only changes do not trigger unrelated application checks", (
 
 test("release workflow changes trigger release and selector tests", () => {
   assert.deepEqual(selectChecks([".github/workflows/release.yml"]).tests, ["tests/ci-scope.test.mjs", "tests/release.test.mjs"]);
+});
+
+test("release candidates and license notices select their contracts and dependency audit", () => {
+  for (const file of [".github/workflows/release-candidate.yml", "scripts/generate-third-party-notices.mjs"]) {
+    const selected = selectChecks([file]);
+    assert.ok(selected.tests.includes("tests/release.test.mjs"), file);
+    if (file.includes("workflow")) assert.ok(selected.tests.includes("tests/ci-scope.test.mjs"), file);
+  }
+  for (const file of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc", "scripts/setup-heroui.mjs"]) {
+    assert.equal(selectChecks([file]).audit, true, file);
+  }
+  assert.equal(selectChecks(["docs/contributing.md"]).audit, undefined);
 });
 
 test("runtime storage and browser launch changes trigger their end-to-end checks", () => {
@@ -140,6 +152,41 @@ test("browser selection covers task and history contracts without unrelated glob
   assert.ok(selectBrowserTests(["app/api/deliveries/route.ts"]).includes("tests/browser/history-contracts.spec.ts"));
   for (const route of ["app/api/overview/route.ts", "app/api/upcoming/route.ts"]) {
     assert.deepEqual(selectBrowserTests([route]), ["tests/browser/agenda-contracts.spec.ts", "tests/browser/scheduling-contracts.spec.ts", "tests/browser/workspace.spec.ts"]);
+  }
+});
+
+test("current settings, history, health and theme owners select dedicated checks", () => {
+  for (const file of ["app/settings/page.tsx", "app/api/settings/route.ts"]) {
+    assert.ok(selectBrowserTests([file]).includes("tests/browser/settings-save-isolation.spec.ts"), file);
+  }
+  assert.ok(selectBrowserTests(["components/use-unsaved.tsx"]).includes("tests/browser/history-contracts.spec.ts"));
+  assert.ok(selectBrowserTests(["components/theme-provider.tsx"]).includes("tests/browser/theme.spec.ts"));
+  const shell = selectBrowserTests(["components/app-shell.tsx"]);
+  assert.ok(shell.includes("tests/browser/responsive.spec.ts"));
+  assert.ok(shell.includes("tests/browser/logout.spec.ts"));
+  for (const file of ["app/api/health/route.ts", "lib/scheduler.ts", "instrumentation.ts"]) {
+    assert.ok(selectChecks([file]).tests.includes("tests/api.test.ts"), file);
+  }
+  for (const file of ["lib/db.ts", "lib/db/dashboard.ts", "lib/db/deliveries.ts"]) {
+    assert.ok(selectBrowserTests([file]).includes("tests/browser/workspace.spec.ts"), file);
+  }
+  assert.ok(selectBrowserTests(["lib/db/settings.ts"]).includes("tests/browser/settings-save-isolation.spec.ts"));
+});
+
+test("task component subtrees select all task interaction owners", () => {
+  for (const file of ["components/tasks/use-task-actions.ts", "components/tasks/task-confirmation.tsx", "components/tasks/task-collection.tsx", "components/task-editor/fields.tsx"]) {
+    const selected = selectBrowserTests([file]);
+    for (const owner of ["workspace", "scheduling-contracts", "rebuild-e2e"]) {
+      assert.ok(selected.includes(`tests/browser/${owner}.spec.ts`), `${file} -> ${owner}`);
+    }
+  }
+});
+
+test("unit owner mappings cover locales, setup and password policy", () => {
+  assert.ok(selectChecks(["lib/locales/en.json"]).tests.includes("tests/i18n.test.ts"));
+  assert.ok(selectChecks(["app/api/session/route.ts"]).tests.includes("tests/setup.test.ts"));
+  for (const owner of ["tests/password-policy.test.ts", "tests/data-transfer.test.ts"]) {
+    assert.ok(selectChecks(["lib/password-policy.ts"]).tests.includes(owner), owner);
   }
 });
 
