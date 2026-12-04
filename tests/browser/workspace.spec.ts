@@ -131,6 +131,50 @@ test("archived reminders can be selected and permanently deleted in bulk", async
   await expect(page.getByRole("heading", { name: "没有匹配的提醒" })).toBeVisible();
 });
 
+test("bulk task status reports stale rows and preserves failed selections", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+
+  const names = ["Bulk stale row succeeds", "Bulk current row conflicts"];
+  const created = [];
+  for (const name of names) {
+    const response = await page.request.post("/api/tasks", {
+      data: {
+        name,
+        startsAt: "2035-04-01T09:00:00+08:00",
+        preset: "once",
+        cron: "0 9 * * *",
+        repeatCount: 1,
+        endDate: null,
+      },
+    });
+    expect(response.status()).toBe(201);
+    created.push((await response.json()).task);
+  }
+
+  await page.goto("/tasks");
+  const grid = page.getByRole("grid", { name: "提醒列表" });
+  for (const name of names) {
+    const row = grid.getByRole("row").filter({ hasText: name });
+    await expect(row).toBeVisible();
+    await row.locator("label").first().click();
+  }
+
+  const staleTask = created[1];
+  const concurrentUpdate = await page.request.patch(`/api/tasks/${staleTask.id}`, {
+    data: { status: "paused", revision: staleTask.revision },
+  });
+  expect(concurrentUpdate.status()).toBe(200);
+
+  await page.getByRole("button", { name: "暂停提醒", exact: true }).last().click();
+  await expect(page.getByText("已更新 1 条，1 条未能更改。请检查仍选中的项目。", { exact: true })).toBeVisible();
+
+  const listing = await page.request.get("/api/tasks?page=1&pageSize=50").then((response) => response.json());
+  for (const name of names) expect(listing.tasks.find((task: { name: string }) => task.name === name).status).toBe("paused");
+  await expect(page.getByRole("button", { name: "恢复提醒", exact: true })).toBeVisible();
+  await expect(page.getByRole("toolbar", { name: "批量操作" }).getByText("1", { exact: true })).toBeVisible();
+});
+
 test("overview flags manual-only deliveries instead of calling the queue healthy", async ({ page }) => {
   await page.route("**/api/overview", async (route) => {
     const response = await route.fetch();

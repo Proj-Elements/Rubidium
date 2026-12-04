@@ -258,6 +258,7 @@
   "taskStatus.pausedToast": "提醒已暂停，已排队的消息会继续投递。",
   "taskStatus.resumedToast": "提醒已恢复，暂停期间不会补发。",
   "taskStatus.bulkDone": "批量操作完成",
+  "taskStatus.bulkStatusPartial": "已更新 {success} 条，{failed} 条未能更改。请检查仍选中的项目。",
   "taskStatus.noMatching": "没有匹配的提醒",
   "taskStatus.empty": "暂无提醒",
   "taskStatus.clearFilters": "清除筛选",

@@ -258,6 +258,7 @@
   "taskStatus.pausedToast": "提醒已暫停，已排隊的消息會繼續投遞。",
   "taskStatus.resumedToast": "提醒已恢復，暫停期間不會補發。",
   "taskStatus.bulkDone": "批量操作完成",
+  "taskStatus.bulkStatusPartial": "已更新 {success} 筆，{failed} 筆無法變更。請檢查仍選取的項目。",
   "taskStatus.noMatching": "沒有匹配的提醒",
   "taskStatus.empty": "暫無提醒",
   "taskStatus.clearFilters": "清除篩選",

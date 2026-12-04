@@ -177,7 +177,7 @@ function TasksPageInner() {
       if (!targets.length) return;
       setBusy(true);
       try {
-        await api<{ results: Array<{ id: string; success: boolean; error?: string }> }>(
+        const response = await api<{ results: Array<{ id: string; success: boolean; error?: string }> }>(
           "/api/tasks",
           {
             method: "PATCH",
@@ -187,8 +187,17 @@ function TasksPageInner() {
             }),
           },
         );
-        toast.success(t("taskStatus.bulkDone"));
-        setSelectedKeys(new Set());
+        const targetIds = new Set(targets.map((task) => task.id));
+        if (response.results.length !== targetIds.size || response.results.some((result) => !targetIds.has(result.id))) {
+          throw new Error(t("errors.invalidPayload"));
+        }
+        const failed = response.results.filter((result) => !result.success);
+        if (failed.length > 0) {
+          toast.warning(t("taskStatus.bulkStatusPartial", { success: response.results.length - failed.length, failed: failed.length }));
+        } else {
+          toast.success(t("taskStatus.bulkDone"));
+        }
+        setSelectedKeys(new Set(failed.map((result) => result.id)));
         notifyChange();
         await refresh();
       } catch (err) {

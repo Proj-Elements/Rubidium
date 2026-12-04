@@ -258,6 +258,7 @@
   "taskStatus.pausedToast": "Reminder paused. Already queued messages will still be delivered.",
   "taskStatus.resumedToast": "Reminder resumed. Occurrences during the pause will not be sent.",
   "taskStatus.bulkDone": "Bulk action completed",
+  "taskStatus.bulkStatusPartial": "Updated {success}; {failed} could not be changed. Review the selected items.",
   "taskStatus.noMatching": "No matching reminders",
   "taskStatus.empty": "No reminders yet",
   "taskStatus.clearFilters": "Clear filters",

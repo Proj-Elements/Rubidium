@@ -122,8 +122,14 @@ function occurrenceValue(value: unknown): value is Record<string, unknown> {
   return objectValue(value) && typeof value.taskId === "string" && timestampValue(value.occurrenceAt);
 }
 function bulkResultsValue(value: unknown): boolean {
-  return Array.isArray(value) && value.every((item) => objectValue(item) && typeof item.id === "string"
-    && typeof item.success === "boolean" && (item.error === undefined || typeof item.error === "string"));
+  if (!Array.isArray(value)) return false;
+  const ids = new Set<string>();
+  return value.every((item) => {
+    if (!objectValue(item) || typeof item.id !== "string" || !item.id || ids.has(item.id)
+      || typeof item.success !== "boolean" || (item.error !== undefined && typeof item.error !== "string")) return false;
+    ids.add(item.id);
+    return true;
+  });
 }
 function epochValue(value: unknown): boolean { return nonNegativeInteger(value) && validDate(new Date(Number(value))); }
 function base64Value(value: unknown, bytes?: number): boolean {

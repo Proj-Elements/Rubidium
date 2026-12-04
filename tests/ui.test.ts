@@ -66,6 +66,8 @@ test("bulk success validation requires a boolean outcome for every result", asyn
     assert.equal(validApiPayload(path, { results: [{ id: "reminder", success: false }] }), true);
     await assert.rejects(api(path), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
     assert.equal(validApiPayload(path, { results: [null] }), false);
+    assert.equal(validApiPayload(path, { results: [{ id: "", success: true }] }), false);
+    assert.equal(validApiPayload(path, { results: [{ id: "reminder", success: true }, { id: "reminder", success: true }] }), false);
   }
 });
 

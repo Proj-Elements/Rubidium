@@ -316,6 +316,9 @@ test("bulk status writes prevalidate the batch and roll back on storage errors",
   assert.equal((await patch(["paused"], items)).status, 400);
   assert.equal((await patch("paused", [items[0], null])).status, 400);
   assert.equal(database.getTask(first.id)?.status, "active");
+  assert.equal((await patch("paused", [items[0], { ...items[0], id: ` ${first.id} ` }])).status, 400);
+  assert.equal((await patch("paused", [{ id: "x".repeat(101), revision: 1 }])).status, 400);
+  assert.equal(database.getTask(first.id)?.status, "active");
   const raw = database.__rawDatabaseForTests();
   raw.exec("CREATE TRIGGER fail_batch BEFORE UPDATE OF status ON tasks WHEN NEW.name = 'Atomic second' BEGIN SELECT RAISE(ABORT, 'write failed'); END;");
   try {
