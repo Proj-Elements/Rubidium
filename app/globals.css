@@ -408,6 +408,17 @@
     border-radius: 1rem;
   }
 
+  /* Fix HeroUI Pro Command overlay WebKit animation/transition race when closed via item click */
+  .command__backdrop,
+  .command__container {
+    transition-property: none;
+  }
+
+  .command__backdrop[data-exiting="true"],
+  .command__container[data-exiting="true"] {
+    animation-fill-mode: forwards;
+  }
+
   @media (pointer: coarse), (height <= 32rem) {
     .rb-navbar .button,
     .rb-sidebar .sidebar__menu-item-content,
