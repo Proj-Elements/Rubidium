@@ -92,14 +92,29 @@ test("logout only clears cookies for browser requests and remains idempotent wit
   assert.equal((await logout({})).status, 200);
 });
 
-test("repeated wrong logins lock out further guesses including correct passwords", async () => {
+test("repeated login failures only lock the browser holding the signed limiter cookie", async () => {
+  const firstStatus = await session.GET(request("/api/session", "GET", undefined, false));
+  const firstLimiter = firstStatus.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(firstLimiter?.startsWith("rubidium_login_limiter="));
   let failed: Response | undefined;
-  for (let attempt = 0; attempt < 5; attempt += 1) failed = await session.POST(request("/api/session", "POST", { password: "wrong password" }, false));
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    failed = await session.POST(request("/api/session", "POST", { password: "wrong password" }, false, { cookie: firstLimiter! }));
+  }
   assert.equal(failed?.status, 429);
   assert.ok(Number(failed?.headers.get("retry-after")) > 0);
-  const correct = await session.POST(request("/api/session", "POST", { password: "api-test-password-1234" }, false));
+  const firstCookie = request("/api/session", "POST", { password: "api-test-password-1234" }, false, { cookie: firstLimiter! });
+  const correct = await session.POST(firstCookie);
   assert.equal(correct.status, 429);
-  const change = await security.POST(request("/api/security", "POST", { action: "password", current: "api-test-password-1234", next: "new-api-test-password" }));
+
+  const secondStatus = await session.GET(request("/api/session", "GET", undefined, false));
+  const secondLimiter = secondStatus.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(secondLimiter?.startsWith("rubidium_login_limiter="));
+  const otherBrowserLogin = await session.POST(request("/api/session", "POST", { password: "api-test-password-1234" }, false, { cookie: secondLimiter! }));
+  assert.equal(otherBrowserLogin.status, 200);
+
+  const change = await security.POST(request("/api/security", "POST", { action: "password", current: "api-test-password-1234", next: "new-api-test-password" }, true, {
+    cookie: `rubidium_session=${auth.createSessionToken()}; ${firstLimiter}`,
+  }));
   assert.equal(change.status, 429);
   assert.ok(Number(change.headers.get("retry-after")) > 0);
   assert.equal((await change.json()).errorKey, "errors.currentPasswordInvalid");

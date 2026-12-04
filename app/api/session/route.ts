@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { clearSessionCookie, clientKeyFor, createSessionToken, getCookieValue, initializePassword, loginRetryAfter, MAX_SECRET_LENGTH, passwordIsConfigured, revokeSessionToken, requestHasBrowserSession, requestUsesHttps, setSessionCookie, setupConfiguration, verifyPassword, verifySetupToken } from "@/lib/auth";
+import { clearSessionCookie, createSessionToken, getCookieValue, initializePassword, loginClientKey, loginRetryAfter, MAX_SECRET_LENGTH, passwordIsConfigured, revokeSessionToken, requestHasBrowserSession, requestUsesHttps, setSessionCookie, setupConfiguration, verifyPassword, verifySetupToken, ensureLoginLimiterCookie } from "@/lib/auth";
 import { apiRoute, jsonError, jsonObjectBody, requestBody, requireSameOriginMutation } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -7,7 +7,10 @@ export const runtime = "nodejs";
 export const GET = apiRoute(async (request: Request): Promise<NextResponse> => {
   const initialized = passwordIsConfigured();
   const setup = setupConfiguration();
-  return NextResponse.json({ authenticated: requestHasBrowserSession(request), initialized, setupEnabled: setup.enabled, setupTokenRequired: setup.tokenRequired });
+  const response = NextResponse.json({ authenticated: requestHasBrowserSession(request), initialized, setupEnabled: setup.enabled, setupTokenRequired: setup.tokenRequired });
+  const limiterCookie = ensureLoginLimiterCookie(request);
+  if (limiterCookie) response.headers.append("set-cookie", limiterCookie);
+  return response;
 });
 
 export const POST = apiRoute(async (request: Request): Promise<NextResponse> => {
@@ -27,16 +30,18 @@ export const POST = apiRoute(async (request: Request): Promise<NextResponse> => 
   } else {
     if (!passwordIsConfigured()) return jsonError("请先创建访问密码", 428);
   }
-  const clientKey = clientKeyFor(request);
+  const { key: clientKey, cookie: limiterCookie } = loginClientKey(request);
   const now = Date.now();
   if (mode !== "setup" && !verifyPassword(password, now, clientKey)) {
     const wait = loginRetryAfter(clientKey, now);
     const response = jsonError(wait ? "错误尝试次数过多，请稍后再试" : "访问密码错误", wait ? 429 : 401, { key: wait ? "gate.rateLimited" : "gate.signInFailed" });
     if (wait) response.headers.set("retry-after", String(wait));
+    if (limiterCookie) response.headers.append("set-cookie", limiterCookie);
     return response;
   }
   const response = NextResponse.json({ authenticated: true });
   response.headers.set("set-cookie", setSessionCookie(createSessionToken(), requestUsesHttps(request)));
+  if (limiterCookie) response.headers.append("set-cookie", limiterCookie);
   return response;
 });
 

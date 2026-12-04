@@ -31,7 +31,8 @@ test("locked clients cannot bypass throttling with a correct password", () => {
   assert.equal(auth.verifyPassword("test-access-password", 601_005, "limited-client"), true);
 });
 
-test("failed login state stays bounded when clients rotate addresses", () => {
+test("failed login state stays bounded when clients rotate addresses", (context) => {
+  context.after(() => auth.__resetFailedLoginsForTests());
   const base = 10_000_000_000_000;
   for (let i = 0; i < 5000; i += 1) auth.verifyPassword("bad", base + i, `rotating-client-${i}`);
   const size = auth.__failedLoginsSizeForTests();
@@ -96,6 +97,40 @@ test("unsupported or malformed explicit authorization cannot fall back to a sess
       method: "POST", headers: { authorization, cookie },
     })), false, JSON.stringify(authorization));
   }
+});
+
+test("signed limiter cookies isolate browser failures without trusting forwarded addresses", () => {
+  delete process.env.RUBIDIUM_TRUST_PROXY;
+  const firstRequest = new Request("http://localhost:3000/api/session", {
+    headers: { "x-forwarded-for": "1.2.3.4", "x-real-ip": "5.6.7.8" },
+  });
+  const first = auth.loginClientKey(firstRequest, 20_000);
+  assert.ok(first.cookie);
+  assert.match(first.cookie, /HttpOnly; SameSite=Strict/);
+  assert.match(first.cookie, /Path=\/api/);
+  assert.doesNotMatch(first.cookie, /Secure/);
+
+  const cookie = first.cookie.split(";")[0];
+  const sameBrowser = auth.loginClientKey(new Request("http://localhost:3000/api/session", { headers: { cookie, "x-real-ip": "9.9.9.9" } }), 20_001);
+  assert.equal(sameBrowser.key, first.key);
+  assert.equal(sameBrowser.cookie, null);
+
+  const second = auth.loginClientKey(new Request("http://localhost:3000/api/session"), 20_001);
+  assert.notEqual(second.key, first.key);
+  assert.equal(auth.verifyPassword("wrong", 20_002, first.key), false);
+  for (let attempt = 0; attempt < 4; attempt += 1) auth.verifyPassword("wrong", 20_003 + attempt, first.key);
+  assert.ok(auth.loginRetryAfter(first.key, 20_008) > 0);
+  assert.equal(auth.loginRetryAfter(second.key, 20_008), 0);
+  assert.equal(auth.verifyPassword("test-access-password", 20_009, second.key), true);
+
+  const forged = auth.loginClientKey(new Request("http://localhost:3000/api/session", {
+    headers: { cookie: "rubidium_login_limiter=attacker-controlled.signature" },
+  }), 20_010);
+  assert.notEqual(forged.key, "browser:attacker-controlled");
+  assert.ok(forged.cookie);
+  const expired = auth.loginClientKey(new Request("http://localhost:3000/api/session", { headers: { cookie } }), 620_001);
+  assert.notEqual(expired.key, first.key);
+  assert.ok(expired.cookie);
 });
 
 test("changing the password invalidates persisted sessions across process restarts", () => {

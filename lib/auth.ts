@@ -12,6 +12,7 @@ import { createPasswordOverride, resolvePasswordOverride } from "./password-over
 import { upgradePasswordOverride } from "./db/security";
 
 const AUTH_COOKIE = "rubidium_session";
+const LOGIN_LIMITER_COOKIE = "rubidium_login_limiter";
 const SESSION_DURATION_SECONDS = 12 * 60 * 60;
 /** A shorter secret is guessable enough to forge session cookies / log in. */
 const MIN_SECRET_LENGTH = 16;
@@ -268,6 +269,44 @@ export function loginRetryAfter(clientKey: string, now = Date.now()): number {
   return Math.max(0, Math.ceil((until - now) / 1000));
 }
 
+function loginLimiterClient(request: Request, now = Date.now()): { key: string; cookie: string | null } {
+  const token = getCookieValue(request.headers.get("cookie"), LOGIN_LIMITER_COOKIE);
+  if (token && token.length <= 512) {
+    const [payload, signature, ...extra] = token.split(".");
+    if (payload && signature && extra.length === 0) {
+      const expected = Buffer.from(createHmac("sha256", sessionSecret).update(`login-limiter:${payload}`).digest("base64url"));
+      const actual = Buffer.from(signature);
+      if (expected.length === actual.length && timingSafeEqual(expected, actual)) {
+        try {
+          const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { id?: string; exp?: number };
+          if (typeof decoded.id === "string" && decoded.id.length >= 32 && typeof decoded.exp === "number"
+            && Number.isSafeInteger(decoded.exp) && decoded.exp > now && decoded.exp <= now + FAILED_LOGIN_WINDOW_MS) {
+            return { key: `browser:${decoded.id}`, cookie: null };
+          }
+        } catch {}
+      }
+    }
+  }
+  const id = randomBytes(32).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ id, exp: now + FAILED_LOGIN_WINDOW_MS })).toString("base64url");
+  const signature = createHmac("sha256", sessionSecret).update(`login-limiter:${payload}`).digest("base64url");
+  return {
+    key: `browser:${id}`,
+            cookie: `${LOGIN_LIMITER_COOKIE}=${payload}.${signature}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${FAILED_LOGIN_WINDOW_MS / 1000}${requestUsesHttps(request) ? "; Secure" : ""}`,
+  };
+}
+
+export function ensureLoginLimiterCookie(request: Request, now = Date.now()): string | null {
+  initializeAuth();
+  return loginClientKey(request, now).cookie;
+}
+
+export function loginClientKey(request: Request, now = Date.now()): { key: string; cookie: string | null } {
+  initializeAuth();
+  if (trustsProxyHeaders()) return { key: `proxy:${clientKeyFor(request)}`, cookie: null };
+  return loginLimiterClient(request, now);
+}
+
 export function createSessionToken(now = Date.now()): string {
   const id = randomUUID();
   const exp = now + SESSION_DURATION_SECONDS * 1000;
@@ -385,6 +424,11 @@ export function clearSessionCookie(isHttps = false): string {
 
 export function __failedLoginsSizeForTests(): number {
   return failedLogins.size;
+}
+
+export function __resetFailedLoginsForTests(): void {
+  failedLogins.clear();
+  globalFailures = { count: 0, firstFailureAt: 0, lockedUntil: 0 };
 }
 
 export function __pruneFailedLoginsForTests(now: number): number {
