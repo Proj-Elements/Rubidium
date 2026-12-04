@@ -243,8 +243,24 @@ export async function restoreData(source, destination) {
     if (manifest.schemaVersion !== sourceVersion) throw new Error("Backup manifest schema version does not match the database");
     const database = new DatabaseSync(join(destination, "rubidium.sqlite"));
     try {
-      for (const table of ["sessions", "api_tokens", "runtime_state"]) {
-        database.exec(`DELETE FROM ${table}`);
+      database.exec("BEGIN IMMEDIATE");
+      try {
+        const channelKeys = new Set(database.prepare("SELECT endpoint, device_key, type, topic FROM devices").all().flatMap((channel) => {
+          if (channel.type !== "bark" && channel.type !== "ntfy") return [];
+          const identity = channel.type === "ntfy"
+            ? `${channel.endpoint}\n${channel.device_key}\nntfy:${channel.topic}`
+            : `${channel.endpoint}\n${channel.device_key}`;
+          return [`endpoint:${createHash("sha256").update(identity).digest("hex")}`];
+        }));
+        const liveCooldowns = database.prepare("SELECT key, value FROM runtime_state WHERE key GLOB 'endpoint:*' AND CAST(value AS INTEGER) > ?")
+          .all(Date.now()).filter(({ key, value }) => channelKeys.has(key) && Number.isSafeInteger(Number(value)));
+        database.exec("DELETE FROM sessions; DELETE FROM api_tokens; DELETE FROM runtime_state");
+        const insertCooldown = database.prepare("INSERT INTO runtime_state (key, value) VALUES (?, ?)");
+        for (const { key, value } of liveCooldowns) insertCooldown.run(key, value);
+        database.exec("COMMIT");
+      } catch (error) {
+        if (database.isTransaction) database.exec("ROLLBACK");
+        throw error;
       }
     }
     finally { database.close(); }

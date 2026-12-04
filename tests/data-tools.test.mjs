@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { CURRENT_SCHEMA_VERSION } from "../lib/db/core.ts";
+import { endpointStateKey } from "../lib/db.ts";
 import { backupData, backupDataEncrypted, MAX_SUPPORTED_SCHEMA_VERSION, restoreData, restoreDataEncrypted } from "../scripts/data-tools.mjs";
 
 const digest = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -25,11 +26,13 @@ function fixture() {
     CREATE TABLE sessions (id TEXT PRIMARY KEY);
     CREATE TABLE api_tokens (id TEXT PRIMARY KEY);
     CREATE TABLE runtime_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, endpoint TEXT NOT NULL, device_key TEXT NOT NULL, revision INTEGER NOT NULL, type TEXT NOT NULL, topic TEXT NOT NULL);
     INSERT INTO settings VALUES ('default', '{}');
     INSERT INTO tasks VALUES ('task');
     INSERT INTO deliveries VALUES ('delivery', 'task');
     INSERT INTO sessions VALUES ('session');
     INSERT INTO runtime_state VALUES ('scheduler_heartbeat', '1');
+    INSERT INTO devices VALUES ('default', 'Default', 'https://api.day.app', '', 1, 'bark', '');
   `);
   database.close();
   writeFileSync(join(source, "session-secret.txt"), "test-data-tools-session-secret", { mode: 0o644 });
@@ -44,7 +47,6 @@ test("backup tooling tracks and round-trips the current application schema", asy
   const sourceDatabase = new DatabaseSync(join(source, "rubidium.sqlite"));
   sourceDatabase.exec(`
     PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};
-    CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, endpoint TEXT NOT NULL, device_key TEXT NOT NULL, revision INTEGER NOT NULL, type TEXT NOT NULL, topic TEXT NOT NULL);
     ALTER TABLE tasks ADD COLUMN device_id TEXT NOT NULL DEFAULT 'default';
     ALTER TABLE deliveries ADD COLUMN device_id TEXT NOT NULL DEFAULT 'default';
     INSERT INTO devices VALUES ('ntfy-id', 'Ntfy', 'https://ntfy.sh', 'secret-token', 1, 'ntfy', 'rubidium');
@@ -159,6 +161,133 @@ test("backup and restore are checksummed, private, and never overwrite data", as
     await assert.rejects(restoreData(backup, restored), /new data directory/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("restore preserves only unexpired endpoint cooldowns matching restored channels", async (context) => {
+  const { root, source } = fixture();
+  const backup = join(root, "backup");
+  const restored = join(root, "restored");
+  const now = Date.now();
+  context.mock.method(Date, "now", () => now);
+  const future = String(now + 60 * 60 * 1000);
+  const bark = { channelType: "bark", endpoint: "https://bark.example", deviceKey: "restore-credential", topic: "" };
+  const ntfy = { ...bark, channelType: "ntfy", endpoint: "https://ntfy.example", topic: "restored" };
+  const matchingKeys = [endpointStateKey(bark), endpointStateKey(ntfy)];
+  const staleIdentities = [
+    { ...bark, endpoint: "https://old.example" },
+    { ...bark, deviceKey: "old-credential" },
+    { ...ntfy, topic: "old-topic" },
+    { ...ntfy, channelType: "bark" },
+  ];
+  try {
+    const database = new DatabaseSync(join(source, "rubidium.sqlite"));
+    try {
+      const insertChannel = database.prepare("INSERT INTO devices VALUES (?, ?, ?, ?, 1, ?, ?)");
+      const insertState = database.prepare("INSERT OR REPLACE INTO runtime_state (key, value) VALUES (?, ?)");
+      const channels = [
+        { id: "bark", channel: bark, until: future },
+        { id: "ntfy", channel: ntfy, until: future },
+        ...[String(now - 1), String(now), `${future}invalid`, "Infinity", String(Number.MAX_SAFE_INTEGER + 1)].map((until, index) => ({
+          id: `invalid-${index}`, channel: { ...bark, deviceKey: `invalid-${index}` }, until,
+        })),
+      ];
+      for (const { id, channel, until } of channels) {
+        insertChannel.run(id, id, channel.endpoint, channel.deviceKey, channel.channelType, channel.topic);
+        insertState.run(endpointStateKey(channel), until);
+      }
+      for (const channel of staleIdentities) insertState.run(endpointStateKey(channel), future);
+      for (const key of ["scheduler_heartbeat", "scheduler_error", "scheduler_enqueue_error", "health_probe", "other_state"]) {
+        insertState.run(key, future);
+      }
+      database.exec("INSERT INTO api_tokens VALUES ('token')");
+    } finally { database.close(); }
+
+    await backupData(source, backup);
+    const backupDigest = digest(join(backup, "rubidium.sqlite"));
+    await restoreData(backup, restored);
+
+    const restoredDatabase = new DatabaseSync(join(restored, "rubidium.sqlite"), { readOnly: true });
+    try {
+      assert.deepEqual(
+        restoredDatabase.prepare("SELECT key, value FROM runtime_state ORDER BY key").all().map(({ key, value }) => ({ key, value })),
+        matchingKeys.sort().map((key) => ({ key, value: future })),
+      );
+      assert.equal(restoredDatabase.prepare("SELECT COUNT(*) count FROM sessions").get().count, 0);
+      assert.equal(restoredDatabase.prepare("SELECT COUNT(*) count FROM api_tokens").get().count, 0);
+    } finally { restoredDatabase.close(); }
+    assert.equal(digest(join(backup, "rubidium.sqlite")), backupDigest);
+    const manifest = JSON.parse(readFileSync(join(restored, "manifest.json"), "utf8"));
+    assert.equal(manifest.files["rubidium.sqlite"], digest(join(restored, "rubidium.sqlite")));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+for (const encrypted of [false, true]) {
+  test(`${encrypted ? "encrypted" : "plain"} operations restore keeps Retry-After blocking queued sends until expiry`, async () => {
+    const root = mkdtempSync(join(tmpdir(), "rubidium-restore-cooldown-"));
+    const source = join(root, "source");
+    const backup = join(root, "backup");
+    const restored = join(root, "restored");
+    const setupCode = `
+      import assert from "node:assert/strict";
+      import * as db from "./lib/db.ts";
+      import { sendNotification } from "./lib/notification.ts";
+      import { processOneDelivery } from "./lib/scheduler.ts";
+      const due = new Date(Math.ceil(Date.now() / 60_000) * 60_000);
+      const channel = db.saveChannel({ name: "Cooldown", type: "ntfy", endpoint: "https://ntfy.example", topic: "restore", credential: "restore-token" });
+      for (const name of ["First message", "Second message"]) {
+        const task = db.createTask({ name, startsAt: due.toISOString(), preset: "once", cron: "0 9 * * *", repeatCount: 1, deviceId: channel.id }, new Date(due.getTime() - 60_000));
+        assert.equal(db.queueTaskBatch(task.id, due), 1);
+      }
+      let requests = 0;
+      const throttled = (settings, title, body) => sendNotification(settings, title, body, async () => {
+        requests += 1;
+        return new Response(null, { status: 429, headers: { "Retry-After": "3600" } });
+      });
+      assert.equal(await processOneDelivery(due, throttled), true);
+      assert.equal(await processOneDelivery(due, throttled), false);
+      assert.equal(requests, 1);
+      const key = db.endpointStateKey(db.deliverySettings(channel.id));
+      const until = Number(db.readRuntimeState(key));
+      assert.ok(until > due.getTime());
+      assert.equal(db.deliverySummary().pending, 2);
+      console.log(JSON.stringify({ channelId: channel.id, key, until, due: due.toISOString() }));
+    `;
+    try {
+      const setup = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", setupCode], {
+        cwd: process.cwd(), env: { ...process.env, RUBIDIUM_DATA_DIR: source }, encoding: "utf8",
+      });
+      assert.equal(setup.status, 0, setup.stderr);
+      const saved = JSON.parse(setup.stdout.trim());
+      if (encrypted) {
+        await backupDataEncrypted(source, backup, backupKey);
+        await restoreDataEncrypted(backup, restored, backupKey);
+      } else {
+        await backupData(source, backup);
+        await restoreData(backup, restored);
+      }
+      const verificationCode = `
+        import assert from "node:assert/strict";
+        import * as db from "./lib/db.ts";
+        import { processOneDelivery } from "./lib/scheduler.ts";
+        const saved = ${JSON.stringify(saved)};
+        assert.equal(db.readRuntimeState(saved.key), String(saved.until));
+        assert.deepEqual(db.coolingDownChannelIds(new Date(saved.due)), [saved.channelId]);
+        let sends = 0;
+        const deliver = async () => { sends += 1; };
+        assert.equal(await processOneDelivery(new Date(saved.due), deliver), false);
+        assert.equal(await processOneDelivery(new Date(saved.until - 1), deliver), false);
+        assert.equal(sends, 0);
+        assert.equal(db.deliverySummary().pending, 2);
+        assert.equal(await processOneDelivery(new Date(saved.until), deliver), true);
+        assert.equal(sends, 1);
+        assert.equal(db.deliverySummary().pending, 1);
+      `;
+      const verified = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", verificationCode], {
+        cwd: process.cwd(), env: { ...process.env, RUBIDIUM_DATA_DIR: restored }, encoding: "utf8",
+      });
+      assert.equal(verified.status, 0, verified.stderr);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+}
 
 test("encrypted operations backups protect secrets and reject bad keys or damaged files", async () => {
   const { root, source } = fixture();
