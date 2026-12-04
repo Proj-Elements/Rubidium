@@ -527,7 +527,7 @@ export function DataTransfer({
           <Modal.Dialog>
             <Modal.Header>
               <Modal.Heading>{t("settings.auditDetails")}</Modal.Heading>
-              <Modal.CloseTrigger />
+              <Modal.CloseTrigger aria-label={t("common.close")} />
             </Modal.Header>
             {selectedAudit && (
               <Modal.Body className="mt-3 flex flex-col gap-3">
@@ -549,6 +549,7 @@ export function DataTransfer({
             )}
             <Modal.Footer>
               <Button
+                className="ms-auto"
                 size="sm"
                 variant="outline"
                 onPress={async () => {
@@ -563,9 +564,6 @@ export function DataTransfer({
               >
                 <Glyph name="copy" size={14} />
                 {t("settings.copyTarget")}
-              </Button>
-              <Button size="sm" variant="primary" onPress={() => setSelectedAudit(null)}>
-                {t("common.close")}
               </Button>
             </Modal.Footer>
           </Modal.Dialog>

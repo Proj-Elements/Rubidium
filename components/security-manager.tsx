@@ -286,7 +286,7 @@ export function SecurityManager({
               <Button
                 isDisabled={Boolean(newPasswordIssue) || passwordMismatch}
                 isPending={savingPassword}
-                size="sm"
+                size="md"
                 type="submit"
                 variant="primary"
               >

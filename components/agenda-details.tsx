@@ -94,9 +94,9 @@ export function AgendaDetails({
             <Button
               isIconOnly
               aria-label={t("agenda.close")}
-              className="rb-drawer-close mt-0.5 shrink-0"
+              className="rb-drawer-close shrink-0"
               size="sm"
-              variant="tertiary"
+              variant="ghost"
               onPress={onClose}
             >
               <Glyph name="close" size={15} />

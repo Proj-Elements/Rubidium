@@ -125,7 +125,7 @@ export function TimeZonePicker({
                 <SearchField.ClearButton />
               </SearchField.Group>
             </SearchField>
-            <ScrollShadow className="max-h-60 overflow-y-auto">
+            <ScrollShadow hideScrollBar className="max-h-60 overflow-y-auto">
               {filtered.length === 0 ? (
                 <div className="text-muted py-6 text-center text-xs">
                   {t("timezone.noneFound")}

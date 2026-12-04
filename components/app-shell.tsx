@@ -90,14 +90,16 @@ function SidebarNavigationContent({
         ) : (
           <Button
             fullWidth
-            className="rb-sign-out-btn h-10 justify-start gap-2.5 rounded-xl px-3 font-medium"
+            className="rb-sign-out-btn h-10 justify-start gap-3 rounded-xl px-2 font-medium"
             variant="danger-soft"
             onPress={() => {
               if (isMobile) setMobileOpen(false);
               onRequestSignOut();
             }}
           >
-            <Glyph name="logout" size={16} />
+            <span className="inline-flex size-5 shrink-0 items-center justify-center">
+              <Glyph name="logout" size={16} />
+            </span>
             <span>{t("common.signOut")}</span>
           </Button>
         )}

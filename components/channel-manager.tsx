@@ -336,13 +336,13 @@ export function ChannelManager() {
       >
         <Drawer.Content placement="right">
           <Drawer.Dialog className="rb-drawer-medium rb-drawer-dialog flex h-full flex-col">
-            <Drawer.Header className="!items-center">
+            <Drawer.Header>
               <Button
                 isIconOnly
                 aria-label={t("channel.closeEditor")}
                 className="rb-drawer-close shrink-0"
                 size="sm"
-                variant="tertiary"
+                variant="ghost"
                 onPress={requestCloseEditor}
               >
                 <Glyph name="close" size={15} />

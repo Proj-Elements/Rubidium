@@ -115,21 +115,27 @@
 }
 
 @layer base {
-  html {
-    scroll-behavior: smooth;
-    scrollbar-width: none;
+  :root {
+    --scrollbar-width: none;
+    --scrollbar-color: transparent transparent;
+    --scrollbar-gutter: auto;
   }
 
-  html::-webkit-scrollbar,
-  body::-webkit-scrollbar {
+  * {
+    scrollbar-width: none;
+    scrollbar-gutter: auto;
+    -ms-overflow-style: none;
+  }
+
+  *::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
   }
 
-  :root {
-    --scrollbar-width: none;
-    --scrollbar-gutter: auto;
+  html {
+    scroll-behavior: smooth;
+    scrollbar-width: none;
   }
 
   body {
@@ -207,6 +213,20 @@
     min-height: 2.5rem;
     border-radius: 0.75rem;
     transition: none;
+  }
+
+  .rb-sidebar[data-state="collapsed"] .sidebar__menu-item {
+    justify-content: center;
+  }
+
+  .rb-sidebar[data-state="collapsed"] .sidebar__menu-item-content {
+    width: 2.5rem;
+    min-width: 2.5rem;
+    height: 2.5rem;
+    min-height: 2.5rem;
+    margin-inline-start: 0;
+    padding: 0;
+    justify-content: center;
   }
 
   .rb-sidebar .sidebar__menu-item:not([data-current="true"]):hover .sidebar__menu-item-content {
@@ -346,7 +366,7 @@
   .rb-drawer-dialog > .drawer__header {
     display: flex;
     flex-direction: row;
-    align-items: flex-start;
+    align-items: center;
     justify-content: flex-start;
     gap: 0.75rem;
     padding: 1.125rem 1.5rem;
@@ -373,23 +393,38 @@
     margin-top: 0;
   }
 
-  /* Subtle borderless close button in drawer header, revealing soft pill on hover */
-  .rb-drawer-close {
+  /* Subtle borderless close button in drawer and modal headers, revealing soft pill on hover */
+  .rb-drawer-close,
+  .modal__close-trigger {
     width: 2rem;
     height: 2rem;
     min-width: 2rem;
     border-radius: 9999px;
     padding: 0;
+    --button-bg: transparent;
+    --button-bg-hover: var(--default);
+    --button-bg-pressed: var(--default-hover);
+    --button-fg: var(--muted);
     background-color: transparent;
     color: var(--muted);
   }
 
-  .rb-drawer-close:hover {
+  .modal__close-trigger {
+    top: 1.25rem;
+    inset-inline-end: 1.5rem;
+  }
+
+  .rb-drawer-close:hover,
+  .rb-drawer-close[data-hovered="true"],
+  .modal__close-trigger:hover,
+  .modal__close-trigger[data-hovered="true"] {
+    --button-bg: var(--default);
     background-color: var(--default);
     color: var(--foreground);
   }
 
-  .rb-drawer-close svg {
+  .rb-drawer-close svg,
+  .modal__close-trigger svg {
     width: 0.9375rem;
     height: 0.9375rem;
   }
@@ -417,6 +452,7 @@
 
   /* Hide native scrollbar tracks across AppLayout, drawers, modals, lists, and popovers */
   .rb-app-layout .app-layout__main,
+  .rb-sidebar .sidebar__content,
   .drawer__body,
   .modal__body,
   .command__list,
@@ -428,6 +464,7 @@
   }
 
   .rb-app-layout .app-layout__main::-webkit-scrollbar,
+  .rb-sidebar .sidebar__content::-webkit-scrollbar,
   .drawer__body::-webkit-scrollbar,
   .modal__body::-webkit-scrollbar,
   .command__list::-webkit-scrollbar,
@@ -463,6 +500,14 @@
     .rb-navbar .button,
     .rb-sidebar .sidebar__menu-item-content,
     .rb-sign-out-btn {
+      min-height: 2.75rem;
+    }
+
+    .rb-sidebar[data-state="collapsed"] .sidebar__menu-item-content,
+    .rb-sidebar-compact-action {
+      width: 2.75rem;
+      min-width: 2.75rem;
+      height: 2.75rem;
       min-height: 2.75rem;
     }
 
