@@ -586,9 +586,11 @@ export default function OverviewPage() {
                       >
                         <ListView.ItemContent>
                           <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
-                            <div className="min-w-0">
-                              <ListView.Title>{delivery.taskName}</ListView.Title>
-                              <ListView.Description className="tabular-nums">
+                            <div className="flex min-w-0 flex-col gap-0.5">
+                              <ListView.Title className="block min-w-0 truncate">
+                                {delivery.taskName}
+                              </ListView.Title>
+                              <ListView.Description className="block min-w-0 truncate tabular-nums">
                                 {formatTime(
                                   delivery.deliveredAt ?? delivery.occurrenceAt,
                                   { timeZone: displayTimeZone, year: undefined },

@@ -155,9 +155,11 @@ export function AgendaDetails({
                   <ListView.Item id={item.rowId} textValue={item.name}>
                     <ListView.ItemContent>
                       <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <ListView.Title>{item.name}</ListView.Title>
-                          <ListView.Description>
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <ListView.Title className="block min-w-0 truncate">
+                            {item.name}
+                          </ListView.Title>
+                          <ListView.Description className="block min-w-0 truncate tabular-nums">
                             {formatTime(
                               item.occurrenceAt,
                               { timeZone: displayTimeZone, year: undefined },
@@ -213,9 +215,6 @@ export function AgendaDetails({
                 <Glyph name="chevronRight" size={14} />
               </Button>
             </div>
-            <Button size="sm" variant="ghost" onPress={onClose}>
-              {t("agenda.close")}
-            </Button>
           </Drawer.Footer>
         </Drawer.Dialog>
       </Drawer.Content>

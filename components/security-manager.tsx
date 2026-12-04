@@ -478,9 +478,9 @@ export function SecurityManager({
               <ListView.Item id={token.id} textValue={token.name}>
                 <ListView.ItemContent>
                   <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-col">
+                    <div className="flex min-w-0 flex-col gap-0.5">
                       <div className="flex items-center gap-2">
-                        <ListView.Title>{token.name}</ListView.Title>
+                        <ListView.Title className="block min-w-0 truncate">{token.name}</ListView.Title>
                         <Chip
                           color={token.scope === "write" ? "accent" : "default"}
                           size="sm"
@@ -493,7 +493,7 @@ export function SecurityManager({
                           </Chip.Label>
                         </Chip>
                       </div>
-                      <ListView.Description>
+                      <ListView.Description className="block min-w-0 truncate tabular-nums">
                         {token.expiresAt === 0
                           ? t("security.neverExpires")
                           : t("security.expiresAt", {
@@ -557,9 +557,9 @@ export function SecurityManager({
                 return (
                   <ListView.Item id={session.id} textValue={label}>
                     <ListView.ItemContent>
-                      <div className="flex min-w-0 flex-col">
-                        <ListView.Title>{label}</ListView.Title>
-                        <ListView.Description>
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <ListView.Title className="block min-w-0 truncate">{label}</ListView.Title>
+                        <ListView.Description className="block min-w-0 truncate tabular-nums">
                           {t("security.expiresAt", {
                             time: formatTime(
                               new Date(session.expiresAt).toISOString(),

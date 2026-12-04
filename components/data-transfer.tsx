@@ -325,9 +325,9 @@ export function DataTransfer({
                 <ListView.Item id={item.id} textValue={label}>
                   <ListView.ItemContent>
                     <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-col">
-                        <ListView.Title>{label}</ListView.Title>
-                        <ListView.Description className="font-mono">
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <ListView.Title className="block min-w-0 truncate">{label}</ListView.Title>
+                        <ListView.Description className="block min-w-0 truncate font-mono">
                           {item.target || t("audit.unknownTarget")}
                         </ListView.Description>
                       </div>

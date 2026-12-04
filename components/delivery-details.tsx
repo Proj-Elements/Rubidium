@@ -511,34 +511,28 @@ function DeliveryDetailsInner({
               </Drawer.Body>
             )}
 
-            {delivery && (
+            {delivery && delivery.status === "pending" && (
               <Drawer.Footer className="flex items-center justify-between gap-2">
-                {delivery.status === "pending" ? (
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <Button
-                      isDisabled={busy}
-                      size="sm"
-                      variant="danger-soft"
-                      onPress={() => setConfirmCancel(true)}
-                    >
-                      <Glyph name="close" size={14} />
-                      {t("delivery.cancel")}
-                    </Button>
-                    <Button
-                      isPending={busy}
-                      size="sm"
-                      variant="primary"
-                      onPress={handleRetryNow}
-                    >
-                      <Glyph name="refresh" size={14} />
-                      {t("delivery.retry")}
-                    </Button>
-                  </div>
-                ) : (
-                  <Button className="ms-auto" size="sm" variant="outline" onPress={onClose}>
-                    {t("common.close")}
+                <div className="flex w-full items-center justify-between gap-2">
+                  <Button
+                    isDisabled={busy}
+                    size="sm"
+                    variant="danger-soft"
+                    onPress={() => setConfirmCancel(true)}
+                  >
+                    <Glyph name="close" size={14} />
+                    {t("delivery.cancel")}
                   </Button>
-                )}
+                  <Button
+                    isPending={busy}
+                    size="sm"
+                    variant="primary"
+                    onPress={handleRetryNow}
+                  >
+                    <Glyph name="refresh" size={14} />
+                    {t("delivery.retry")}
+                  </Button>
+                </div>
               </Drawer.Footer>
             )}
           </Drawer.Dialog>
