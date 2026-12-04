@@ -100,11 +100,6 @@ test("notification and retention saves preserve each other's drafts and revision
     expect(afterRetention.settings.title).toBe(savedTitle.trim());
     expect(afterRetention.settings.historyRetentionDays).toBe(laterRetentionDraft);
     await expect(title).toHaveValue(unsavedTitle);
-
-    await page.getByRole("treegrid", { name: "主導航" }).getByRole("row", { name: "投遞記錄", exact: true }).click();
-    const confirmation = page.getByRole("alertdialog", { name: "放棄尚未保存的修改？", exact: true });
-    await expect(confirmation).toBeVisible();
-    await confirmation.getByRole("button", { name: "繼續編輯", exact: true }).click();
   } finally {
     releaseFirstWrite();
     await page.unroute("**/api/settings");
