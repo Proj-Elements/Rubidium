@@ -1,6 +1,6 @@
 # 部署
 
-**v2.0.0-beta 兼容 v2 alpha 数据，但不兼容 v1**。从 alpha 更新时先备份，再挂载原 v2 卷。从 v1 试用时请保留原实例，用新容器名称、端口和空卷并行评估。以下命令使用新安装的默认名称。参见 [beta 发布说明](v2.0.0-beta.md)。
+**v2.0.0 兼容 v2 alpha 与 beta 数据，但不兼容 v1**。从 alpha 或 beta 更新时先备份，再挂载原 v2 卷。从 v1 试用时请保留原实例，用新容器名称、端口和空卷并行评估。以下命令使用新安装的默认名称。参见 [v2.0.0 发布说明](v2.0.0.md)。
 
 以下是两种独立方式：直接运行固定版本的 GHCR 镜像，或克隆源码后使用 Docker Compose 在本机构建。预构建镜像无需源码和 HeroUI Pro 构建凭据。
 
@@ -19,14 +19,14 @@ printf 'RUBIDIUM_SETUP_TOKEN=%s\n' "$(openssl rand -hex 32)" > rubidium.env
 
 ```sh
 docker login ghcr.io --username YOUR_GITHUB_USERNAME
-docker pull ghcr.io/proj-elements/rubidium:2.0.0-beta
+docker pull ghcr.io/proj-elements/rubidium:2.0.0
 docker run -d --name rubidium --init --restart unless-stopped --stop-timeout 30 \
   -p 127.0.0.1:3000:3000 --env-file rubidium.env \
-  -v rubidium-v2-data:/app/data ghcr.io/proj-elements/rubidium:2.0.0-beta
+  -v rubidium-v2-data:/app/data ghcr.io/proj-elements/rubidium:2.0.0
 docker ps --filter name=rubidium
 ```
 
-浏览器访问 `http://localhost:3000`，输入环境文件里的引导令牌，创建访问密码并选择时区。上面的镜像固定为 `2.0.0-beta`；也可使用 `ghcr.io/proj-elements/rubidium@sha256:<发布摘要>`，不要依赖会变的 `latest` 标签。
+浏览器访问 `http://localhost:3000`，输入环境文件里的引导令牌，创建访问密码并选择时区。上面的镜像固定为 `2.0.0`；也可使用 `ghcr.io/proj-elements/rubidium@sha256:<发布摘要>`，不要依赖会变的 `latest` 标签。
 
 容器内的数据目录默认是 `/app/data`，运行配置写在 `rubidium.env`。改变宿主机端口时修改 `-p` 参数，例如 `127.0.0.1:13000:3000`。默认仅监听本机；需要对外提供访问时，在前面配置 HTTPS 反向代理，并按[环境配置](configuration.md)设置可信代理。不要把无防护的 HTTP 服务直接暴露到公网。
 
@@ -62,12 +62,12 @@ docker compose ps
 以下更新步骤仅用于后续兼容的 v2 构建，不能用于 v1 → v2。更新镜像部署：先按[数据管理](data-management.md)备份，再拉取目标版本、仅替换容器，并挂载原来的卷。以下示例适用于本页首次部署使用的 `rubidium-v2-data` 卷；已有实例务必换成其实际卷名。
 
 ```sh
-docker pull ghcr.io/proj-elements/rubidium:2.0.0-beta
+docker pull ghcr.io/proj-elements/rubidium:2.0.0
 docker stop rubidium
 docker rm rubidium
 docker run -d --name rubidium --init --restart unless-stopped --stop-timeout 30 \
   -p 127.0.0.1:3000:3000 --env-file rubidium.env \
-  -v rubidium-v2-data:/app/data ghcr.io/proj-elements/rubidium:2.0.0-beta
+  -v rubidium-v2-data:/app/data ghcr.io/proj-elements/rubidium:2.0.0
 ```
 
 更新源码部署：拉取代码，再按源码构建步骤提供 `HEROUI_KEY` 并执行 `docker compose up -d --build`。v2 源码 Compose 使用 `rubidium-v2-data` 卷，实际卷名包含 Compose 项目名前缀，不再选择 v1 的 `barker-data`。后续 v2 更新保持同一项目名。已有 v1 服务时应使用不同项目名、容器名称和端口，保留旧卷。

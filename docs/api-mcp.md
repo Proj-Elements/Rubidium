@@ -1,6 +1,6 @@
 # Rubidium API 与 MCP
 
-本文对应 Rubidium `2.0.0-beta`。HTTP API 收发 JSON；MCP 用的是官方 `@modelcontextprotocol/sdk` 的无状态 Streamable HTTP。默认服务地址是 `http://localhost:3000`，实际部署时换成你自己的 HTTPS 地址。
+本文对应 Rubidium `2.0.0`。HTTP API 收发 JSON；MCP 用的是官方 `@modelcontextprotocol/sdk` 的无状态 Streamable HTTP。默认服务地址是 `http://localhost:3000`，实际部署时换成你自己的 HTTPS 地址。
 
 ## 鉴权与通用约定
 
@@ -146,4 +146,4 @@ MCP 的写工具直接调用现有的 API handler，不会绕过 API token scope
 
 ## 版本兼容
 
-当前 HTTP 路由不带版本前缀。自 `2.0.0-alpha` 起不再兼容 v1：`/api/devices` 和 `/api/settings/test` 返回 `404`，旧 `barker_session` Cookie 无效；渠道统一使用 `/api/channels` 与 `/api/channels/{id}/test`。任务的 `deviceId` 仍表示通知渠道 ID。预发布期间契约可能继续调整；客户端应按所用发布版本对接，协议协商遵循 MCP SDK 声明的版本集合。服务存活检查使用 `/api/health`，实际工具列表以 `/api/mcp` 的 `tools/list` 为准。详见 [beta 发布说明](v2.0.0-beta.md)。
+当前 HTTP 路由不带版本前缀。自 `2.0.0`（含 `2.0.0-alpha` / `2.0.0-beta` 预览版）起不再兼容 v1：`/api/devices` 和 `/api/settings/test` 返回 `404`，旧 `barker_session` Cookie 无效；渠道统一使用 `/api/channels` 与 `/api/channels/{id}/test`。任务的 `deviceId` 仍表示通知渠道 ID。协议协商遵循 MCP SDK 声明的版本集合。服务存活检查使用 `/api/health`，实际工具列表以 `/api/mcp` 的 `tools/list` 为准。详见 [v2.0.0 发布说明](v2.0.0.md)。

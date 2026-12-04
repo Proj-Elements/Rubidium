@@ -1,6 +1,6 @@
 # 数据管理
 
-v2.0.0-beta 沿用 alpha 的网页导出 version 2、数据库 schema 6、运维备份 manifest format 2 和加密文件头 `RUBIDIUM-OPS-BACKUP-2`。只接受这些 v2 格式，不支持 v1 数据库、导出文件或备份。原 v1 数据和备份应保留给 v1 实例。
+v2.0.0 沿用 v2 的网页导出 version 2、数据库 schema 6、运维备份 manifest format 2 和加密文件头 `RUBIDIUM-OPS-BACKUP-2`。只接受这些 v2 格式，不支持 v1 数据库、导出文件或备份。原 v1 数据和备份应保留给 v1 实例。
 
 ## 网页导入与导出
 
