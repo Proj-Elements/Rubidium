@@ -100,8 +100,10 @@ test("transitive archive and process-spawn dependencies are pinned beyond publis
   assert.equal(workspace.overrides["cross-spawn"], "7.1.0");
   assert.equal(workspace.overrides["heroui-pro>tar"], "8.0.2");
   assert.equal(workspace.overrides["heroui-setup@1.0.4>tar"], "8.0.2");
+  assert.equal(workspace.overrides["@typescript-eslint/typescript-estree@8.71.2>minimatch"], "11.0.10");
   assert.ok(lock.packages["cross-spawn@7.1.0"]);
   assert.ok(lock.packages["tar@8.0.2"]);
+  assert.ok(lock.packages["minimatch@11.0.10"]);
   const sdk = Object.entries(lock.snapshots).find(([name]) => name.startsWith("@modelcontextprotocol/sdk@1.32.2"))?.[1];
   const pro = Object.entries(lock.snapshots).find(([name]) => name.startsWith("@heroui-pro/react@1.0.0-beta.11"))?.[1];
   const setup = lock.snapshots["heroui-setup@1.0.4"];
@@ -142,7 +144,7 @@ test("third-party notices match pnpm production dependencies and preserve Pro li
   const check = spawnSync(process.execPath, ["scripts/generate-third-party-notices.mjs", "--check"], { encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr || check.stdout);
   const notices = readFileSync("THIRD_PARTY_NOTICES.md", "utf8");
-  assert.match(notices, /\| @heroui-pro\/react \| 1\.0\.0-beta\.11 \| Unknown \|/);
+  assert.match(notices, /\| @heroui-pro\/react \| 1\.0\.0-beta\.11 \| UNLICENSED \|/);
   assert.match(notices, /\| heroui-pro \| 1\.0\.0-beta\.14 \| UNLICENSED \|/);
   assert.match(notices, /separate HeroUI Pro commercial license/);
 });

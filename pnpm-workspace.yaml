@@ -19,5 +19,5 @@ overrides:
   # TODO: Remove after heroui-setup updates its vulnerable exact tar dependency.
   "heroui-setup@1.0.4>tar": 8.0.2
   # The parser uses minimatch's public matcher API; 10.x has no audited fix.
-  # TODO: Remove after typescript-estree adopts minimatch >=11.0.1.
-  "@typescript-eslint/typescript-estree@8.71.2>minimatch": "11.0.1"
+  # TODO: Remove after typescript-estree adopts minimatch >=11.0.8.
+  "@typescript-eslint/typescript-estree@8.71.2>minimatch": "11.0.10"
