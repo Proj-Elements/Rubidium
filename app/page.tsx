@@ -16,7 +16,7 @@ import { useNavigationGuard } from "@/components/use-unsaved";
 import { useWorkspace } from "@/components/workspace-context";
 import { localeTags } from "@/lib/i18n";
 import { SCHEDULE_TIME_ZONE, type Dashboard } from "@/lib/types";
-import { clockTime, formatTime, localDateValue } from "@/lib/ui";
+import { clockTime, deliveryQueueState, formatTime, localDateValue } from "@/lib/ui";
 
 function formatRelativeCountdown(targetIso: string, nowMs: number, locale: string): string {
   const diffMs = Date.parse(targetIso) - nowMs;
@@ -155,6 +155,7 @@ export default function OverviewPage() {
   const nextCountdown = nextTask?.nextRunAt
     ? formatRelativeCountdown(nextTask.nextRunAt, nowMs, locale)
     : "";
+  const queueState = data ? deliveryQueueState(data.deliveries) : "healthy";
 
   return (
     <div className="flex flex-col gap-6">
@@ -333,8 +334,8 @@ export default function OverviewPage() {
             <KPI className="bg-surface shadow-surface rounded-2xl p-4 sm:p-5">
               <KPI.Header>
                 <KPI.Icon
-                  className={data.deliveries.retrying > 0 ? undefined : "bg-surface-secondary text-muted"}
-                  status={data.deliveries.retrying > 0 ? "warning" : undefined}
+                  className={queueState === "healthy" ? "bg-surface-secondary text-muted" : undefined}
+                  status={queueState === "healthy" ? undefined : "warning"}
                 >
                   <Glyph name="send" size={16} />
                 </KPI.Icon>
@@ -343,9 +344,11 @@ export default function OverviewPage() {
               <KPI.Content className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                 <KPI.Value className="tabular-nums" maximumFractionDigits={0} value={data.deliveries.pending} />
                 <span className="text-muted text-xs whitespace-nowrap tabular-nums">
-                  {data.deliveries.retrying > 0
-                    ? `${t("overview.retrying")}: ${data.deliveries.retrying}`
-                    : tx("overview.activeQueueHealthy")}
+                  {queueState === "needsAttention"
+                    ? t("overview.needsAttention", { count: data.deliveries.needsAttention })
+                    : queueState === "retrying"
+                      ? `${t("overview.retrying")}: ${data.deliveries.retrying}`
+                      : tx("overview.activeQueueHealthy")}
                 </span>
               </KPI.Content>
             </KPI>

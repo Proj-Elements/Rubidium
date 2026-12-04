@@ -31,7 +31,7 @@ test("first-visit setup stays usable in touch landscape and confirms the passwor
         upcoming: [],
         upcomingDays: [],
         defaultChannel: { type: "bark", credentialConfigured: false },
-        deliveries: { pending: 0, retrying: 0, nextRetryAt: null },
+        deliveries: { pending: 0, retrying: 0, needsAttention: 0, nextRetryAt: null },
         stats: { active: 0, paused: 0, todaySent: 0, totalSent: 0 },
         activity: [],
         recent: [],

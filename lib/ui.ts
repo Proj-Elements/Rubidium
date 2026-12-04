@@ -5,6 +5,12 @@ import { isMessageKey, localeTags, translate, type Locale, type MessageKey, type
 
 export { SCHEDULE_TIME_ZONE };
 
+export function deliveryQueueState(deliveries: { needsAttention: number; retrying: number }): "needsAttention" | "retrying" | "healthy" {
+  if (deliveries.needsAttention > 0) return "needsAttention";
+  if (deliveries.retrying > 0) return "retrying";
+  return "healthy";
+}
+
 const wallFormatter = new Intl.DateTimeFormat("sv-SE", {
   timeZone: SCHEDULE_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
   hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -156,7 +162,8 @@ export function validApiPayload(url: string, data: unknown): boolean {
     && Array.isArray(object.recent) && object.recent.every(deliveryValue)
     && Array.isArray(object.activity) && object.activity.every((item) => objectValue(item) && dateValue(item.date) && nonNegativeInteger(item.sent))
     && objectValue(object.stats) && ["active", "paused", "todaySent", "totalSent"].every((key) => nonNegativeInteger((object.stats as Record<string, unknown>)[key]))
-    && objectValue(object.deliveries) && nonNegativeInteger(object.deliveries.pending) && nonNegativeInteger(object.deliveries.retrying) && nullableTimestamp(object.deliveries.nextRetryAt)
+    && objectValue(object.deliveries) && nonNegativeInteger(object.deliveries.pending) && nonNegativeInteger(object.deliveries.retrying)
+    && nonNegativeInteger(object.deliveries.needsAttention) && nullableTimestamp(object.deliveries.nextRetryAt)
     && objectValue(object.defaultChannel) && (object.defaultChannel.type === "bark" || object.defaultChannel.type === "ntfy")
     && typeof object.defaultChannel.credentialConfigured === "boolean" && timestampValue(object.serverTime)
     && (!("displayTimeZone" in object) || timeZoneSchema.safeParse(object.displayTimeZone).success);

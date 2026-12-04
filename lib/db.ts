@@ -391,9 +391,10 @@ export function isolateInvalidTask(id: string, now: Date): void {
   statement("UPDATE tasks SET status = 'paused', paused_at = NULL, resume_at = NULL, last_error = ?, updated_at = ?, revision = revision + 1 WHERE id = ?")
     .run("排期无效，已隔离；请检查 Cron 和时区后保存", now.toISOString(), id);
 }
-export interface DeliverySummary { pending: number; retrying: number; nextRetryAt: string | null }
+export interface DeliverySummary { pending: number; retrying: number; needsAttention: number; nextRetryAt: string | null }
 export function deliverySummary(): DeliverySummary {
   return statement(`SELECT COUNT(*) pending, COUNT(CASE WHEN ${AUTOMATIC_RETRY} THEN 1 END) retrying,
+    COUNT(CASE WHEN status = 'pending' AND manual_only = 1 THEN 1 END) needsAttention,
     MIN(CASE WHEN status = 'pending' AND ${AUTOMATIC_RETRY} THEN next_attempt_at END) nextRetryAt
     FROM deliveries WHERE status IN ('pending', 'sending')`).get() as unknown as DeliverySummary;
 }

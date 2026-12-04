@@ -92,6 +92,7 @@
   "overview.deliveriesOnDate": "{date} 的通知接收數量",
   "overview.pendingDeliveries": "等待投遞",
   "overview.retrying": "自動重試中",
+  "overview.needsAttention": "需處理：{count} 條",
   "overview.defaultBarkMissing": "默認 Bark 渠道尚未配置 Device Key。",
   "overview.openChannels": "前往通知渠道設置",
   "overview.nextSevenDays": "未來七天",

@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { api, ApiError, clientPresetCron, createIdempotencyKey, duplicateStart, errorMessage, formatTime, localInputValue, toOffsetDateTime, validApiPayload } from "../lib/ui";
+import { api, ApiError, clientPresetCron, createIdempotencyKey, deliveryQueueState, duplicateStart, errorMessage, formatTime, localInputValue, toOffsetDateTime, validApiPayload } from "../lib/ui";
 import { createResourcePoller } from "../lib/resource";
+import { translate } from "../lib/i18n";
 
 test("API clients reject HTML or structurally invalid success payloads", () => {
   assert.equal(validApiPayload("/api/tasks", { tasks: [] }), true);
   assert.equal(validApiPayload("/api/overview", {
     tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [], stats: { active: 0, paused: 0, todaySent: 0, totalSent: 0 },
-    deliveries: { pending: 0, retrying: 0, nextRetryAt: null },
+    deliveries: { pending: 0, retrying: 0, needsAttention: 0, nextRetryAt: null },
     defaultChannel: { type: "bark", credentialConfigured: false }, serverTime: "2030-01-01T00:00:00Z",
   }), true);
   assert.equal(validApiPayload("/api/tasks", {}), false);
@@ -23,7 +24,7 @@ test("API clients reject HTML or structurally invalid success payloads", () => {
   assert.equal(validApiPayload("/api/overview", { tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [], stats: {}, deliveries: {}, serverTime: "2030-01-01T00:00:00Z" }), false);
   assert.equal(validApiPayload("/api/overview", {
     tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [], stats: { active: 0, paused: 0, todaySent: 0, totalSent: 0 },
-    deliveries: { pending: 0, retrying: 0, nextRetryAt: null },
+    deliveries: { pending: 0, retrying: 0, needsAttention: 0, nextRetryAt: null },
     defaultChannel: { type: "smtp", credentialConfigured: false }, serverTime: "2030-01-01T00:00:00Z",
   }), false);
   assert.equal(validApiPayload("/api/settings", { tasks: [] }), false);
@@ -94,11 +95,48 @@ test("display preferences require valid scheduling zones and retention limits", 
   assert.equal(validApiPayload("/api/settings", { ...payload, settings: { ...settings, historyRetentionDays: -1 } }), false);
   const overview = {
     tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [], stats: { active: 0, paused: 0, todaySent: 0, totalSent: 0 },
-    deliveries: { pending: 0, retrying: 0, nextRetryAt: null },
+    deliveries: { pending: 0, retrying: 0, needsAttention: 0, nextRetryAt: null },
     defaultChannel: { type: "bark", credentialConfigured: false }, serverTime: "2030-01-01T00:00:00Z", displayTimeZone: "UTC",
   };
   assert.equal(validApiPayload("/api/overview", overview), true);
   assert.equal(validApiPayload("/api/overview", { ...overview, displayTimeZone: "Mars/Olympus" }), false);
+});
+
+test("queue KPI prioritizes deliveries needing attention and localizes its count", () => {
+  const deliveries = { pending: 2, retrying: 0, needsAttention: 2, nextRetryAt: null };
+  const overview = {
+    tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [],
+    stats: { active: 0, paused: 0, todaySent: 0, totalSent: 0 }, deliveries,
+    defaultChannel: { type: "bark", credentialConfigured: false }, serverTime: "2030-01-01T00:00:00Z",
+  };
+
+  assert.equal(validApiPayload("/api/overview", overview), true);
+  assert.equal(deliveryQueueState(deliveries), "needsAttention");
+  assert.equal(deliveryQueueState({ ...deliveries, retrying: 3 }), "needsAttention");
+  assert.equal(translate("en", "overview.needsAttention", { count: deliveries.needsAttention }), "Needs attention: 2");
+  assert.equal(translate("zh-CN", "overview.needsAttention", { count: deliveries.needsAttention }), "需处理：2 条");
+  assert.equal(translate("zh-TW", "overview.needsAttention", { count: deliveries.needsAttention }), "需處理：2 條");
+  assert.equal(deliveryQueueState({ ...deliveries, needsAttention: 0, retrying: 2 }), "retrying");
+  assert.equal(deliveryQueueState({ ...deliveries, needsAttention: 0, retrying: 0 }), "healthy");
+});
+
+test("overview payloads require a nonnegative integer attention count before rendering", async (context) => {
+  const overview = {
+    tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [],
+    stats: { active: 0, paused: 0, todaySent: 0, totalSent: 0 },
+    deliveries: { pending: 1, retrying: 0, nextRetryAt: null },
+    defaultChannel: { type: "bark", credentialConfigured: false }, serverTime: "2030-01-01T00:00:00Z",
+  };
+  const fetcher = context.mock.method(globalThis, "fetch", async () => Response.json(overview));
+  await assert.rejects(api("/api/overview"), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
+  for (const needsAttention of [undefined, null, -1, 1.5, "1", true, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(validApiPayload("/api/overview", { ...overview, deliveries: { ...overview.deliveries, needsAttention } }), false);
+  }
+  for (const needsAttention of [0, 1]) {
+    const payload = { ...overview, deliveries: { ...overview.deliveries, needsAttention } };
+    fetcher.mock.mockImplementation(async () => Response.json(payload));
+    assert.deepEqual(await api("/api/overview"), payload);
+  }
 });
 
 test("encrypted export responses require their encryption metadata before download", () => {

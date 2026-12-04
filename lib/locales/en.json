@@ -92,6 +92,7 @@
   "overview.deliveriesOnDate": "Notifications received on {date}",
   "overview.pendingDeliveries": "Pending deliveries",
   "overview.retrying": "Retrying automatically",
+  "overview.needsAttention": "Needs attention: {count}",
   "overview.defaultBarkMissing": "The default Bark channel has no Device Key configured.",
   "overview.openChannels": "Open notification channel settings",
   "overview.nextSevenDays": "Next seven days",

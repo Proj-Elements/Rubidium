@@ -130,3 +130,19 @@ test("archived reminders can be selected and permanently deleted in bulk", async
   await confirm.getByRole("button", { name: "永久删除", exact: true }).click();
   await expect(page.getByRole("heading", { name: "没有匹配的提醒" })).toBeVisible();
 });
+
+test("overview flags manual-only deliveries instead of calling the queue healthy", async ({ page }) => {
+  await page.route("**/api/overview", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.deliveries.pending = 1;
+    payload.deliveries.retrying = 0;
+    payload.deliveries.needsAttention = 1;
+    await route.fulfill({ response, json: payload });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  await expect(page.getByText("需处理：1 条", { exact: true })).toBeVisible();
+  await expect(page.getByText("投递队列正常", { exact: true })).toHaveCount(0);
+});

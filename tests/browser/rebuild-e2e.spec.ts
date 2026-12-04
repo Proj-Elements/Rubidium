@@ -69,7 +69,7 @@ test("first-run setup validates password, timezone picker, and disabled state", 
         upcomingDays: [],
         forecastTruncated: false,
         activity: [],
-        deliveries: { pending: 0, retrying: 0 },
+        deliveries: { pending: 0, retrying: 0, needsAttention: 0, nextRetryAt: null },
         recent: [],
         stats: { total: 0, active: 0, paused: 0, totalSent: 0, todaySent: 0 },
         defaultChannel: {

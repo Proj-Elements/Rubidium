@@ -180,6 +180,55 @@ test("single task GET resolves complete agenda entries omitted from the overview
   }
 });
 
+test("overview reports pending manual-only deliveries as needing attention", async (testContext) => {
+  const baseline = database.deliverySummary();
+  const raw = database.__rawDatabaseForTests();
+  const now = new Date();
+  const reminder = database.createTask({
+    ...input,
+    name: "Needs attention API",
+    startsAt: new Date(now.getTime() + 60_000).toISOString(),
+    preset: "once",
+    repeatCount: 1,
+  }, now);
+  testContext.after(() => {
+    raw.prepare("DELETE FROM deliveries WHERE task_id = ?").run(reminder.id);
+    raw.prepare("DELETE FROM tasks WHERE id = ?").run(reminder.id);
+  });
+  database.queueTaskBatch(reminder.id, new Date(reminder.startsAt), 1);
+  const queued = database.listDeliveries({ page: 1, pageSize: 10, q: reminder.name }).deliveries[0];
+  assert.ok(queued);
+  assert.equal(database.deliverySummary().needsAttention, baseline.needsAttention);
+
+  raw.prepare("UPDATE deliveries SET attempts = 1, manual_only = 1, last_error = 'manual repair required' WHERE id = ?").run(queued.id);
+  const summary = database.deliverySummary();
+  assert.equal(summary.pending, baseline.pending + 1);
+  assert.equal(summary.retrying, baseline.retrying);
+  assert.equal(summary.needsAttention, baseline.needsAttention + 1);
+  assert.equal(summary.nextRetryAt, baseline.nextRetryAt);
+
+  const response = await overview.GET(request("/api/overview"));
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.deliveries.retrying, baseline.retrying);
+  assert.equal(payload.deliveries.needsAttention, baseline.needsAttention + 1);
+
+  assert.equal(database.retryDelivery(queued.id, now), true);
+  const retried = await overview.GET(request("/api/overview"));
+  assert.equal(retried.status, 200);
+  const retriedPayload = await retried.json();
+  assert.equal(retriedPayload.deliveries.needsAttention, baseline.needsAttention);
+  assert.equal(retriedPayload.deliveries.retrying, baseline.retrying + 1);
+
+  raw.prepare("UPDATE deliveries SET manual_only = 1 WHERE id = ?").run(queued.id);
+  assert.equal(database.cancelDelivery(queued.id, now), true);
+  assert.deepEqual(database.deliverySummary(), baseline);
+  for (const status of ["expired", "sent"]) {
+    raw.prepare("UPDATE deliveries SET status = ? WHERE id = ?").run(status, queued.id);
+    assert.deepEqual(database.deliverySummary(), baseline);
+  }
+});
+
 test("create, preview, pause, edit and archive form a complete authenticated workflow", async (testContext) => {
   testContext.mock.timers.enable({ apis: ["Date"], now: new Date(input.startsAt) });
   const previewResponse = await preview.POST(request("/api/tasks/preview", "POST", input));
