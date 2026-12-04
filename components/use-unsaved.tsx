@@ -42,6 +42,7 @@ export function UnsavedProvider({ children }: { children: ReactNode }) {
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   const currentHistoryIndex = useRef<number | null>(null);
   const restoringHistory = useRef<{ from: number; to: number } | null>(null);
+  const allowedHistoryTarget = useRef<number | null>(null);
 
   const setSourceDirty = useCallback((sourceId: string, dirty: boolean) => {
     if (dirty) {
@@ -89,13 +90,21 @@ export function UnsavedProvider({ children }: { children: ReactNode }) {
 
     const onPopState = (event: PopStateEvent) => {
       const target = historyEntryIndex(event.state);
+      if (target !== null && target === allowedHistoryTarget.current) {
+        allowedHistoryTarget.current = null;
+        currentHistoryIndex.current = target;
+        return;
+      }
       const restoration = restoringHistory.current;
       if (restoration) {
         event.stopImmediatePropagation();
         if (target === restoration.from) {
           restoringHistory.current = null;
           currentHistoryIndex.current = restoration.from;
-          setPendingAction(() => () => window.history.go(restoration.to - restoration.from));
+          setPendingAction(() => () => {
+            allowedHistoryTarget.current = restoration.to;
+            window.history.go(restoration.to - restoration.from);
+          });
           return;
         }
         restoringHistory.current = null;
@@ -158,8 +167,6 @@ export function UnsavedProvider({ children }: { children: ReactNode }) {
                 variant="danger"
                 onPress={() => {
                   const next = pendingAction;
-                  dirtySources.current.clear();
-                  setIsDirty(false);
                   setPendingAction(null);
                   next?.();
                 }}
