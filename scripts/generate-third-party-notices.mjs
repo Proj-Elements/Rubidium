@@ -31,7 +31,7 @@ const lines = [
   "",
   "## Separate Licenses",
   "",
-  "- `@heroui-pro/react` is governed by the separate HeroUI Pro commercial license, not Rubidium's AGPL. pnpm reports its license metadata as `UNLICENSED`; the package declares `SEE LICENSE IN LICENSE`, so review its supplied license and HeroUI Pro terms.",
+  "- `@heroui-pro/react` is governed by the separate HeroUI Pro commercial license, not Rubidium's AGPL. pnpm reports its license metadata as `Unknown`; the package declares `SEE LICENSE IN LICENSE`, so review its supplied license and HeroUI Pro terms.",
   "- `heroui-pro` is a build-time setup CLI reported as `UNLICENSED`. It is required by the HeroUI Pro installation chain but is not present in the verified `.next/standalone` output copied into the runtime image.",
   "- `@fontsource-variable/manrope` is licensed under OFL-1.1. Its font binaries remain subject to that license and must not be redistributed separately from their required notices.",
   "",

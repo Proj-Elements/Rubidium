@@ -6,7 +6,7 @@ Regenerate this inventory with `pnpm licenses:notice` after dependency changes. 
 
 ## Separate Licenses
 
-- `@heroui-pro/react` is governed by the separate HeroUI Pro commercial license, not Rubidium's AGPL. pnpm reports its license metadata as `UNLICENSED`; the package declares `SEE LICENSE IN LICENSE`, so review its supplied license and HeroUI Pro terms.
+- `@heroui-pro/react` is governed by the separate HeroUI Pro commercial license, not Rubidium's AGPL. pnpm reports its license metadata as `Unknown`; the package declares `SEE LICENSE IN LICENSE`, so review its supplied license and HeroUI Pro terms.
 - `heroui-pro` is a build-time setup CLI reported as `UNLICENSED`. It is required by the HeroUI Pro installation chain but is not present in the verified `.next/standalone` output copied into the runtime image.
 - `@fontsource-variable/manrope` is licensed under OFL-1.1. Its font binaries remain subject to that license and must not be redistributed separately from their required notices.
 
@@ -24,7 +24,7 @@ Regenerate this inventory with `pnpm licenses:notice` after dependency changes. 
 | @floating-ui/dom | 1.8.0 | MIT |
 | @floating-ui/utils | 0.2.12 | MIT |
 | @fontsource-variable/manrope | 5.3.0 | OFL-1.1 |
-| @heroui-pro/react | 1.0.0-beta.11 | UNLICENSED |
+| @heroui-pro/react | 1.0.0-beta.11 | Unknown |
 | @heroui/react | 3.2.7 | Apache-2.0 |
 | @heroui/styles | 3.2.7 | Apache-2.0 |
 | @hono/node-server | 2.1.11 | MIT |
