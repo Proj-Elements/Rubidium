@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { parse } from "yaml";
+import { parse, parseAllDocuments } from "yaml";
 import { parseVersion, platformTag, releasePlan, registryTags } from "../scripts/release-guard.mjs";
 
 const sha = "a".repeat(40);
@@ -93,13 +93,21 @@ test("release and CI workflow YAML parse with the expected publication gates", (
 
 test("transitive archive and process-spawn dependencies are pinned beyond published advisories", () => {
   const workspace = parse(readFileSync("pnpm-workspace.yaml", "utf8"));
-  const lock = parse(readFileSync("pnpm-lock.yaml", "utf8"));
-  assert.equal(workspace.overrides.cross-spawn, "7.1.0");
+  const lock = parseAllDocuments(readFileSync("pnpm-lock.yaml", "utf8"))
+    .map((document) => document.toJSON())
+    .find((document) => document?.overrides?.["cross-spawn"] === "7.1.0");
+  assert.ok(lock);
+  assert.equal(workspace.overrides["cross-spawn"], "7.1.0");
   assert.equal(workspace.overrides["heroui-pro>tar"], "8.0.2");
   assert.equal(workspace.overrides["heroui-setup@1.0.4>tar"], "8.0.2");
   assert.ok(lock.packages["cross-spawn@7.1.0"]);
   assert.ok(lock.packages["tar@8.0.2"]);
-  assert.ok(lock.snapshots["@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.6.7)"].includes("cross-spawn: 7.1.0"));
+  const sdk = Object.entries(lock.snapshots).find(([name]) => name.startsWith("@modelcontextprotocol/sdk@1.32.2"))?.[1];
+  const pro = Object.entries(lock.snapshots).find(([name]) => name.startsWith("@heroui-pro/react@1.0.0-beta.11"))?.[1];
+  const setup = lock.snapshots["heroui-setup@1.0.4"];
+  assert.equal(sdk.dependencies["cross-spawn"], "7.1.0");
+  assert.equal(pro.dependencies["heroui-pro"], "1.0.0-beta.14");
+  assert.equal(setup.dependencies.tar, "8.0.2");
 });
 
 test("deployment guides pin the application version and separate image and source installs", () => {
