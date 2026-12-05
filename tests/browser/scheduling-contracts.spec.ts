@@ -186,3 +186,35 @@ test("a task response missing notification defaults shows an error and recovers 
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("date termination requires an end date before saving", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  const name = `Required end date ${test.info().project.name}`;
+  const created = await page.request.post("/api/tasks", {
+    data: {
+      name,
+      startsAt: "2035-04-01T09:00:00+08:00",
+      preset: "daily",
+      cron: "0 9 * * *",
+      repeatCount: 5,
+      endDate: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+
+  await page.goto("/tasks");
+  await page.getByRole("button", { name: `更多操作 ${name}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: "编辑提醒", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "编辑提醒", exact: true });
+  await editor.getByRole("radio", { name: "按日期", exact: true }).click();
+  await expect(editor.getByText("请选择重复提醒的截止日期。", { exact: true })).toBeVisible();
+
+  let updateRequests = 0;
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && request.url().includes("/api/tasks/")) updateRequests += 1;
+  });
+  await editor.getByRole("button", { name: "保存修改", exact: true }).click();
+  await expect(editor).toBeVisible();
+  expect(updateRequests).toBe(0);
+});

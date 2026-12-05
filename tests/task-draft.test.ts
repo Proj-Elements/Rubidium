@@ -156,8 +156,21 @@ test("payload termination follows once, never, count, and end-date modes", () =>
   assert.equal(compile({ endMode: "afterCount" })?.endDate, null);
   assert.equal(compile({ endMode: "onDate" })?.repeatCount, null);
   assert.equal(compile({ endMode: "onDate" })?.endDate, "2030-02-28");
-  assert.equal(compile({ endMode: "onDate", endDate: "" })?.endDate, null);
+  assert.equal(compile({ endMode: "onDate", endDate: "" }), null);
   assert.equal(compile({})?.name, "Morning");
+});
+
+test("date termination cannot compile without an end date", () => {
+  const draft = {
+    ...buildTaskDraft({ mode: "create" }, "", new Date("2030-01-02T01:00:00.000Z")),
+    wallStart: "2030-02-03T09:15",
+    timeZone: "UTC",
+    preset: "daily" as const,
+    endMode: "onDate" as const,
+    endDate: "",
+  };
+
+  assert.equal(buildTaskPayload(draft, "Fallback"), null);
 });
 
 test("payload trims notification overrides and emits only populated weekday dates", () => {

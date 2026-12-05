@@ -9,7 +9,12 @@ export interface SchedulePreviewState {
   loading: boolean;
 }
 
-export function useSchedulePreview(payload: TaskInput | null, isOpen: boolean, taskId?: string): SchedulePreviewState {
+export function useSchedulePreview(
+  payload: TaskInput | null,
+  isOpen: boolean,
+  taskId?: string,
+  validationError = "",
+): SchedulePreviewState {
   const { locale, t } = useTranslations();
   const [dates, setDates] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -17,7 +22,7 @@ export function useSchedulePreview(payload: TaskInput | null, isOpen: boolean, t
   const inputValid = Boolean(payload && payload.cron && payload.cron.length >= 9);
 
   useEffect(() => {
-    if (!isOpen || !inputValid || !payload) return;
+    if (!isOpen || !inputValid || !payload || validationError) return;
 
     const controller = new AbortController();
     const timer = setTimeout(async () => {
@@ -43,11 +48,11 @@ export function useSchedulePreview(payload: TaskInput | null, isOpen: boolean, t
       clearTimeout(timer);
       controller.abort();
     };
-  }, [payload, taskId, isOpen, locale, inputValid]);
+  }, [payload, taskId, isOpen, locale, inputValid, validationError]);
 
   return {
     dates: inputValid ? dates : [],
-    error: inputValid ? error : t("reminder.noValidStart"),
-    loading,
+    error: validationError || (inputValid ? error : t("reminder.noValidStart")),
+    loading: validationError ? false : loading,
   };
 }

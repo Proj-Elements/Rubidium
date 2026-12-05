@@ -114,6 +114,8 @@ export function buildTaskPayload(
   fallbackName: string,
   savedInstant?: string,
 ): TaskInput | null {
+  if (draft.preset !== "once" && draft.endMode === "onDate" && !draft.endDate) return null;
+
   const startsAt = toOffsetDateTime(draft.wallStart, draft.timeZone, savedInstant);
   if (!startsAt) return null;
 

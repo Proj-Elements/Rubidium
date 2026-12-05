@@ -180,6 +180,7 @@
   "reminder.never": "Never",
   "reminder.repeatCount": "Number of occurrences",
   "reminder.endDate": "End date",
+  "reminder.endDateRequired": "Choose an end date for this recurrence.",
   "reminder.scheduledCount": "{count} scheduled",
   "reminder.channel": "Notification channel",
   "reminder.openSettings": "Open settings",

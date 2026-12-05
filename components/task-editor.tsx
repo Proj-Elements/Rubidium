@@ -90,11 +90,14 @@ function TaskEditorInner({ editorState, onClose, onSaved, onOpenChannelSettings 
     () => reminderContentBytes(draft.name, draft.description),
     [draft.name, draft.description],
   );
+  const endDateError = draft.preset !== "once" && draft.endMode === "onDate" && !draft.endDate
+    ? t("reminder.endDateRequired")
+    : "";
   const compiledPayload = useMemo(
     () => buildTaskPayload(draft, t("reminder.notificationTitle"), editingTask?.startsAt),
     [draft, editingTask?.startsAt, t],
   );
-  const schedule = useSchedulePreview(compiledPayload, isOpen, editingTask?.id);
+  const schedule = useSchedulePreview(compiledPayload, isOpen, editingTask?.id, endDateError);
   const selectedChannel = useMemo(() => {
     if (draft.deviceId === "default") return channels.find((channel) => channel.isDefault) ?? channels[0] ?? null;
     return channels.find((channel) => channel.id === draft.deviceId) ?? channels[0] ?? null;
@@ -118,6 +121,10 @@ function TaskEditorInner({ editorState, onClose, onSaved, onOpenChannelSettings 
     }
     if (byteCount > REMINDER_CONTENT_MAX_BYTES) {
       setSubmitError(t("reminder.contentTooLong", { count: REMINDER_CONTENT_MAX_BYTES }));
+      return;
+    }
+    if (endDateError) {
+      setSubmitError(endDateError);
       return;
     }
     if (!compiledPayload) {
@@ -203,7 +210,7 @@ function TaskEditorInner({ editorState, onClose, onSaved, onOpenChannelSettings 
                       </Alert>
                     )}
                     <ContentFields draft={draft} byteCount={byteCount} onChange={updateDraft} />
-                    <ScheduleFields draft={draft} onChange={updateDraft} />
+                    <ScheduleFields draft={draft} endDateError={endDateError} onChange={updateDraft} />
                     <ChannelField
                       draft={draft}
                       onChange={updateDraft}

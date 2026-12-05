@@ -140,6 +140,7 @@
   "reminder.never": "持续重复",
   "reminder.repeatCount": "重复次数",
   "reminder.endDate": "截止日期",
+  "reminder.endDateRequired": "请选择重复提醒的截止日期。",
   "reminder.scheduledCount": "已排期 {count} 次",
   "reminder.channel": "通知渠道",
   "reminder.openSettings": "前往设置",

@@ -16,7 +16,7 @@ import type { DraftFieldsProps } from "./field-props";
 
 const PRESETS: RecurrencePreset[] = ["once", "daily", "weekdays", "weekly", "monthly", "custom"];
 
-export function ScheduleFields({ draft, onChange }: DraftFieldsProps) {
+export function ScheduleFields({ draft, onChange, endDateError }: DraftFieldsProps & { endDateError?: string }) {
   const { t, tx } = useTranslations();
 
   return (
@@ -113,6 +113,8 @@ export function ScheduleFields({ draft, onChange }: DraftFieldsProps) {
 
           {draft.endMode === "onDate" && (
             <DateOnlyField
+              errorMessage={endDateError}
+              isInvalid={Boolean(endDateError)}
               label={t("reminder.endDate")}
               minValue={draft.wallStart.slice(0, 10)}
               value={draft.endDate}
