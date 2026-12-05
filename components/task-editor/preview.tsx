@@ -36,11 +36,11 @@ export function TaskEditorPreview({
           </Chip>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <span className="text-accent text-xs font-semibold">
+        <div className="grid min-w-0 grid-cols-2 items-start gap-2 pt-1">
+          <span className="text-accent min-w-0 text-xs font-semibold [overflow-wrap:anywhere]">
             {draft.group.trim() || appSettings.group || "Rubidium"}
           </span>
-          <span className="text-muted text-[11px]">
+          <span className="text-muted min-w-0 text-end text-[11px] [overflow-wrap:anywhere]">
             {draft.sound.trim() || appSettings.sound || t("reminder.globalSettings")}
           </span>
         </div>

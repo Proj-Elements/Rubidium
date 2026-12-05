@@ -263,3 +263,21 @@ test("command palette confirms replacing an unsaved reminder editor", async ({ p
   await page.getByRole("menuitem", { name: "编辑提醒", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "编辑提醒", exact: true }).getByLabel("提醒名称", { exact: true })).toHaveValue(name);
 });
+
+test("long notification overrides wrap inside the mobile editor preview", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.goto("/tasks");
+  await page.getByRole("button", { name: "新建提醒", exact: true }).first().click();
+  const editor = page.getByRole("dialog", { name: "新建提醒", exact: true });
+  await editor.getByRole("button", { name: "时区、节假日与通知策略", exact: true }).click();
+  await editor.getByLabel("任务通知分组", { exact: true }).fill("G".repeat(100));
+  await editor.getByLabel("任务提示音", { exact: true }).fill("S".repeat(80));
+
+  const drawerBody = editor.locator(".drawer__body");
+  const dimensions = await drawerBody.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+  }));
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+});
