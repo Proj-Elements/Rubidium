@@ -247,15 +247,15 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
     headers: { "content-type": "application/json", ...init?.headers },
     signal: init?.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal,
   });
+  if (response.status === 401 && url.split("?")[0] !== "/api/session" && typeof window !== "undefined") {
+    window.dispatchEvent(new Event("rubidium:unauthorized"));
+  }
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) throw new ApiError("服务返回了非 JSON 响应，请检查网络或反向代理", response.status, { key: "errors.invalidResponse" });
   let data: T & { error?: string; errorKey?: unknown; errorValues?: unknown };
   try { data = await response.json() as T & { error?: string; errorKey?: unknown; errorValues?: unknown }; }
   catch { throw new ApiError("服务响应损坏，请重新同步", response.status, { key: "errors.corruptResponse" }); }
   if (!response.ok) {
-    if (response.status === 401 && url !== "/api/session" && typeof window !== "undefined") {
-      window.dispatchEvent(new Event("rubidium:unauthorized"));
-    }
     const key = isMessageKey(data?.errorKey) ? data.errorKey : undefined;
     const values = data?.errorValues && typeof data.errorValues === "object" && !Array.isArray(data.errorValues)
       && Object.values(data.errorValues).every((value) => typeof value === "string" || typeof value === "number")

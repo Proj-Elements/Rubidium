@@ -56,6 +56,34 @@ test("the actual API client rejects HTML and malformed JSON success responses", 
   await assert.rejects(api("/api/tasks"), /格式无效/);
 });
 
+test("malformed unauthorized responses still dispatch the authentication transition", async (context) => {
+  const events: string[] = [];
+  const target = new EventTarget();
+  target.addEventListener("rubidium:unauthorized", () => events.push("unauthorized"));
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: target });
+  const fetcher = context.mock.method(globalThis, "fetch", async () =>
+    new Response("<html>unauthorized</html>", { status: 401, headers: { "content-type": "text/html" } }),
+  );
+
+  try {
+    await assert.rejects(api("/api/tasks"), (error: unknown) => error instanceof ApiError && error.status === 401);
+    assert.deepEqual(events, ["unauthorized"]);
+
+    fetcher.mock.mockImplementation(async () =>
+      new Response("{", { status: 401, headers: { "content-type": "application/json" } }),
+    );
+    await assert.rejects(api("/api/tasks"), (error: unknown) => error instanceof ApiError && error.status === 401);
+    assert.deepEqual(events, ["unauthorized", "unauthorized"]);
+
+    await assert.rejects(api("/api/session"), (error: unknown) => error instanceof ApiError && error.status === 401);
+    assert.deepEqual(events, ["unauthorized", "unauthorized"]);
+  } finally {
+    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
 test("API success validation rejects malformed schedule pages", async (context) => {
   const stamp = "2030-01-01T01:00:00Z";
   const item = { taskId: "reminder", occurrenceAt: stamp, name: "Reminder" };
