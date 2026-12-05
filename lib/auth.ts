@@ -10,6 +10,7 @@ import { MIN_PASSWORD_LENGTH, passwordValidationLocalized, passwordValidationMes
 import { getEnvironmentVariable } from "./environment.mjs";
 import { createPasswordOverride, resolvePasswordOverride } from "./password-override.mjs";
 import { upgradePasswordOverride } from "./db/security";
+import { LOGIN_CLIENT_LOCKOUT_MS, LOGIN_FAILURE_WINDOW_MS, loginThrottleRetryAfter, verifyWithLoginThrottle, __loginThrottleClientCountForTests, __pruneLoginThrottleForTests, __resetLoginThrottleForTests } from "./db/login-throttle";
 
 const AUTH_COOKIE = "rubidium_session";
 const LOGIN_LIMITER_COOKIE = "rubidium_login_limiter";
@@ -153,30 +154,7 @@ function refreshCredential(): void {
     return;
   }
 }
-const failedLogins = new Map<string, { count: number; firstFailureAt: number; lockedUntil: number }>();
-const FAILED_LOGIN_WINDOW_MS = 10 * 60_000;
-const FAILED_LOGIN_LOCKOUT_MS = 10 * 60_000;
-const LOGIN_LIMITER_COOKIE_TTL_MS = FAILED_LOGIN_WINDOW_MS + FAILED_LOGIN_LOCKOUT_MS;
-const GLOBAL_FAILED_LOGIN_LOCKOUT_MS = 30_000;
-// With trusted proxy headers an attacker can rotate client keys freely, so keep the
-// in-memory limiter bounded instead of letting it grow with every new address.
-const MAX_FAILED_LOGIN_ENTRIES = 1000;
-let globalFailures = { count: 0, firstFailureAt: 0, lockedUntil: 0 };
-
-function pruneFailedLogins(now: number): void {
-  // Drop clients whose failure window and lockout have both expired.
-  for (const [clientKey, state] of failedLogins) {
-    if (now - state.firstFailureAt >= FAILED_LOGIN_WINDOW_MS && state.lockedUntil <= now) failedLogins.delete(clientKey);
-  }
-  const overflow = failedLogins.size - MAX_FAILED_LOGIN_ENTRIES;
-  if (overflow <= 0) return;
-  // Then evict the oldest windows (preferring long-dead clients) until back under the cap.
-  const oldestKeys = [...failedLogins]
-    .sort(([, left], [, right]) => left.firstFailureAt - right.firstFailureAt)
-    .slice(0, overflow)
-    .map(([clientKey]) => clientKey);
-  for (const clientKey of oldestKeys) failedLogins.delete(clientKey);
-}
+const LOGIN_LIMITER_COOKIE_TTL_MS = LOGIN_FAILURE_WINDOW_MS + LOGIN_CLIENT_LOCKOUT_MS;
 
 function sign(value: string): string {
   initializeAuth();
@@ -240,34 +218,15 @@ export function authConfigurationReady(): boolean {
 export function verifyPassword(candidate: string, now = Date.now(), clientKey = "local"): boolean {
   initializeAuth();
   if (!runtimePassword && !credential) return false;
-  if (loginRetryAfter(clientKey, now) > 0) return false;
-  const state = failedLogins.get(clientKey);
-  const candidateDigest = credential ? scryptSync(candidate, credential.salt, 32) : createHmac("sha256", sessionSecret).update(candidate).digest();
-  const expectedDigest = credential ? Buffer.from(credential.hash, "hex") : createHmac("sha256", sessionSecret).update(runtimePassword).digest();
-  const matches = timingSafeEqual(candidateDigest, expectedDigest);
-  if (matches) {
-    failedLogins.delete(clientKey);
-    return true;
-  }
-  const activeWindow = state && now - state.firstFailureAt < FAILED_LOGIN_WINDOW_MS ? state : { count: 0, firstFailureAt: now, lockedUntil: 0 };
-  activeWindow.count += 1;
-  if (activeWindow.count >= 5) {
-    activeWindow.lockedUntil = now + FAILED_LOGIN_LOCKOUT_MS;
-    activeWindow.count = 0;
-  }
-  failedLogins.set(clientKey, activeWindow);
-  if (now - globalFailures.firstFailureAt >= FAILED_LOGIN_WINDOW_MS) globalFailures = { count: 0, firstFailureAt: now, lockedUntil: 0 };
-  globalFailures.count += 1;
-  if (globalFailures.count >= MAX_FAILED_LOGIN_ENTRIES) {
-    globalFailures = { count: 0, firstFailureAt: now, lockedUntil: now + GLOBAL_FAILED_LOGIN_LOCKOUT_MS };
-  }
-  pruneFailedLogins(now);
-  return false;
+  return verifyWithLoginThrottle(clientKey, now, () => {
+    const candidateDigest = credential ? scryptSync(candidate, credential.salt, 32) : createHmac("sha256", sessionSecret).update(candidate).digest();
+    const expectedDigest = credential ? Buffer.from(credential.hash, "hex") : createHmac("sha256", sessionSecret).update(runtimePassword).digest();
+    return timingSafeEqual(candidateDigest, expectedDigest);
+  });
 }
 
 export function loginRetryAfter(clientKey: string, now = Date.now()): number {
-  const until = Math.max(failedLogins.get(clientKey)?.lockedUntil ?? 0, globalFailures.lockedUntil);
-  return Math.max(0, Math.ceil((until - now) / 1000));
+  return loginThrottleRetryAfter(clientKey, now);
 }
 
 function loginLimiterClient(request: Request, now = Date.now()): { key: string; cookie: string | null } {
@@ -425,15 +384,13 @@ export function clearSessionCookie(isHttps = false): string {
 }
 
 export function __failedLoginsSizeForTests(): number {
-  return failedLogins.size;
+  return __loginThrottleClientCountForTests();
 }
 
 export function __resetFailedLoginsForTests(): void {
-  failedLogins.clear();
-  globalFailures = { count: 0, firstFailureAt: 0, lockedUntil: 0 };
+  __resetLoginThrottleForTests();
 }
 
 export function __pruneFailedLoginsForTests(now: number): number {
-  pruneFailedLogins(now);
-  return failedLogins.size;
+  return __pruneLoginThrottleForTests(now);
 }

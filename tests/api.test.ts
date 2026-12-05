@@ -120,6 +120,34 @@ test("repeated login failures only lock the browser holding the signed limiter c
   assert.equal((await change.json()).errorKey, "errors.currentPasswordInvalid");
 });
 
+test("the shared login lockout covers rotating cookies and password changes without revoking existing access", async (context) => {
+  context.mock.timers.enable({ apis: ["Date"], now: 2_000_000_000_000 });
+  auth.__resetFailedLoginsForTests();
+  context.after(() => auth.__resetFailedLoginsForTests());
+  const cookie = `rubidium_session=${auth.createSessionToken()}`;
+  const token = auth.createApiToken("Existing access during lockout", "read", 1);
+  for (let attempt = 0; attempt < 999; attempt += 1) auth.verifyPassword("wrong", Date.now(), `budget-client-${attempt}`);
+  const threshold = await session.POST(request("/api/session", "POST", { password: "wrong" }, false));
+  assert.equal(threshold.status, 429);
+  assert.equal(threshold.headers.get("retry-after"), "30");
+  for (const forwarded of ["192.0.2.10", "192.0.2.11"]) {
+    const blocked = await session.POST(request("/api/session", "POST", { password: "api-test-password-1234" }, false, { "x-real-ip": forwarded }));
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.headers.get("retry-after"), "30");
+    assert.ok(blocked.headers.getSetCookie().some((value) => value.startsWith("rubidium_login_limiter=")));
+  }
+  const change = await security.POST(request("/api/security", "POST", {
+    action: "password", current: "api-test-password-1234", next: "unused-new-password",
+  }, false, { cookie }));
+  assert.equal(change.status, 429);
+  assert.equal(change.headers.get("retry-after"), "30");
+  assert.equal((await tasks.GET(request("/api/tasks", "GET", undefined, false, { cookie }))).status, 200);
+  assert.equal((await tasks.GET(request("/api/tasks", "GET", undefined, false, { authorization: `Bearer ${token}` }))).status, 200);
+  context.mock.timers.tick(30_001);
+  const recovered = await session.POST(request("/api/session", "POST", { password: "api-test-password-1234" }, false));
+  assert.equal(recovered.status, 200);
+});
+
 test("settings contain preferences only and never channel credentials", async () => {
   const value = { title: "Rubidium", sound: "", group: "Personal", icon: "", displayTimeZone: "UTC", historyRetentionDays: 0 };
   const revision = database.settingsRevision();
