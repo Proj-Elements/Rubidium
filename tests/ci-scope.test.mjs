@@ -141,6 +141,11 @@ test("release workflow changes trigger release and selector tests", () => {
   assert.deepEqual(selectChecks([".github/workflows/release.yml"]).tests, ["tests/ci-scope.test.mjs", "tests/release.test.mjs"]);
 });
 
+test("licensed candidate policy and workflow changes verify candidate boundaries", () => {
+  assert.deepEqual(selectChecks(["scripts/licensed-ci-policy.mjs"]).tests, ["tests/licensed-ci.test.mjs"]);
+  assert.ok(selectChecks([".github/workflows/ci.yml"]).tests.includes("tests/licensed-ci.test.mjs"));
+});
+
 test("release candidates and license notices select their contracts and dependency audit", () => {
   for (const file of [".github/workflows/release-candidate.yml", "scripts/generate-third-party-notices.mjs"]) {
     const selected = selectChecks([file]);

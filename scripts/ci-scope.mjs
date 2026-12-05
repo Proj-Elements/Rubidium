@@ -34,6 +34,7 @@ const rules = [
   [/^lib\/scheduler\.ts$|^instrumentation\.ts$/, ["scheduler", "workflow", "persistence", "shutdown", "repairs", "ntfy", "backend-review", "beta-notification"]],
   [/^app\/api\/health\/|^lib\/scheduler\.ts$|^instrumentation\.ts$/, ["api"]],
   [/^scripts\/ci-scope\.mjs$|^\.github\/workflows\/ci\.yml$/, ["ci-scope", "release"]],
+  [/^scripts\/licensed-ci-policy\.mjs$|^\.github\/workflows\/ci\.yml$/, ["licensed-ci"]],
   [/^scripts\/release-guard\.mjs$|^\.github\/workflows\/release(?:-candidate)?\.yml$/, ["release", "ci-scope"]],
   [/^scripts\/generate-third-party-notices\.mjs$|^THIRD_PARTY_NOTICES\.md$/, ["release"]],
   [/^scripts\/data-tools\.mjs$/, ["data-tools"]],
@@ -98,7 +99,7 @@ export function selectChecks(files) {
       for (const name of ["api", "scheduler", "workflow", "persistence", "repairs"]) tests.add(`tests/${name}.test.ts`);
     }
     for (const [pattern, names] of rules) {
-      if (pattern.test(file)) names.forEach((name) => tests.add(`tests/${name}.test.${["artifact", "ci-scope", "release", "data-tools", "shutdown"].includes(name) ? "mjs" : "ts"}`));
+      if (pattern.test(file)) names.forEach((name) => tests.add(`tests/${name}.test.${["artifact", "ci-scope", "release", "data-tools", "shutdown", "licensed-ci"].includes(name) ? "mjs" : "ts"}`));
     }
     if (/^tests\/[^/]+\.test\.(ts|mjs)$/.test(file)) tests.add(file);
   }

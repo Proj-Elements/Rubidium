@@ -5,7 +5,7 @@ on:
     branches: [main, "codex/**"]
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   merge_group:
 
 permissions:
@@ -123,23 +123,34 @@ jobs:
 
   licensed-checks:
     needs: scope
-    if: github.repository == 'Proj-Elements/Rubidium' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && (needs.scope.outputs.source == 'true' || needs.scope.outputs.container == 'true' || needs.scope.outputs.browser == 'true')
+    if: >-
+      github.repository == 'Proj-Elements/Rubidium' &&
+      (needs.scope.outputs.source == 'true' || needs.scope.outputs.container == 'true' || needs.scope.outputs.browser == 'true') &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'main' && !github.event.pull_request.draft))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: licensed-build
     permissions:
       contents: read
+      pull-requests: read
     env:
       NEXT_TELEMETRY_DISABLED: "1"
       TZ: Asia/Shanghai
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "24.22.2"
+      - name: Verify approved candidate identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/licensed-ci-policy.mjs
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
       - name: Prepare licensed components
@@ -217,7 +228,7 @@ jobs:
           if test "$SOURCE" = true || test "$CONTAINER" = true || test "$BROWSER" = true; then needs_licensed=true; fi
           if test "$needs_licensed" = true; then
             if test "$LICENSED_RESULT" != success; then
-              echo '::error::UNVERIFIED: licensed build/browser/container checks require the protected main environment; affected untrusted candidates cannot be certified.'
+              echo '::error::UNVERIFIED: licensed build/browser/container checks require approval for this exact candidate in the protected environment.'
               echo 'Secret-free tests and audit results do not constitute a licensed build, browser, or container verification.' >> "$GITHUB_STEP_SUMMARY"
               exit 1
             fi

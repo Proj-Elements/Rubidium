@@ -165,7 +165,21 @@ test("public jobs never receive licensed artifacts or cached dependencies", () =
   for (const fragment of ["github.repository == 'Proj-Elements/Rubidium'", "github.event_name == 'push'", "github.ref == 'refs/heads/main'", "github.ref_protected"]) {
     assert.ok(condition.includes(fragment), fragment);
   }
-  assert.doesNotMatch(condition, /\|\|.*github\.event_name/);
+  assert.ok(condition.includes("github.event.pull_request.head.repo.full_name == github.repository"));
+  assert.ok(condition.includes("github.event.pull_request.base.ref == 'main'"));
+  assert.ok(condition.includes("!github.event.pull_request.draft"));
+  assert.doesNotMatch(condition, /github\.event_name == 'merge_group'/);
+  const licensed = ci.jobs["licensed-checks"];
+  assert.equal(licensed.environment, "licensed-build");
+  assert.deepEqual(licensed.permissions, { contents: "read", "pull-requests": "read" });
+  assert.equal(licensed.steps[0].with.ref, "${{ github.sha }}");
+  const identityStep = licensed.steps.findIndex((step) => step.run === "node scripts/licensed-ci-policy.mjs");
+  assert.ok(identityStep > 0);
+  assert.ok(identityStep < licensed.steps.findIndex((step) => step.name === "Install locked dependencies"));
+  assert.doesNotMatch(JSON.stringify(licensed), /actions\/cache|upload-artifact|download-artifact/);
+  assert.equal(ci.on.pull_request.types.includes("ready_for_review"), true);
+  assert.equal(ci.on.pull_request_target, undefined);
+  assert.equal(ci.on.workflow_run, undefined);
 });
 
 test("audit gates reject advisory and registry failures without license setup", () => {
