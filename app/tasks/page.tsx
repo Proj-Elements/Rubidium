@@ -1,34 +1,31 @@
 "use client";
 
-import type { DataGridColumn } from "@heroui-pro/react";
 import type { Selection } from "react-aria-components/Table";
 import {
   Alert,
-  AlertDialog,
   Button,
   Card,
   Chip,
-  Dropdown,
-  Label,
   ListBox,
   SearchField,
   Select,
   Separator,
   Skeleton,
   Tooltip,
-  toast,
 } from "@heroui/react";
-import { ActionBar, DataGrid, EmptyState, ListView, Segment } from "@heroui-pro/react";
+import { ActionBar, EmptyState, Segment } from "@heroui-pro/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "@/components/icons";
 import { useTranslations } from "@/components/locale-provider";
 import { PaginationBar } from "@/components/pagination-bar";
-import { TaskStatusChip } from "@/components/status-chip";
+import { TaskCollection } from "@/components/tasks/task-collection";
+import { TaskConfirmationDialog } from "@/components/tasks/task-confirmation";
+import { useTaskActions } from "@/components/tasks/use-task-actions";
 import { useResource } from "@/components/use-resource";
 import { useWorkspace } from "@/components/workspace-context";
 import { SCHEDULE_TIME_ZONE, type AppSettings, type Task, type TaskStatus } from "@/lib/types";
-import { api, errorMessage, formatTime } from "@/lib/ui";
+import { api } from "@/lib/ui";
 
 const PAGE_SIZE = 12;
 type StatusFilter = "all" | TaskStatus;
@@ -36,9 +33,8 @@ type StatusFilter = "all" | TaskStatus;
 function TasksPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { locale, t, tx } = useTranslations();
-  const { openDuplicateReminder, openEditReminder, openNewReminder, openReminderDetails, notifyChange } =
-    useWorkspace();
+  const { t, tx } = useTranslations();
+  const { openNewReminder } = useWorkspace();
 
   const initialPage = Math.max(1, Number(searchParams.get("page") ?? "1") || 1);
   const initialStatus = (searchParams.get("status") as StatusFilter) || "all";
@@ -58,14 +54,6 @@ function TasksPageInner() {
     keys: new Set(),
   });
   const [displayTimeZone, setDisplayTimeZone] = useState(SCHEDULE_TIME_ZONE);
-  const [busy, setBusy] = useState(false);
-  const [confirmAction, setConfirmAction] = useState<
-    | { kind: "archive-one"; task: Task }
-    | { kind: "delete-one"; task: Task }
-    | { kind: "archive-bulk"; tasks: Task[] }
-    | { kind: "delete-bulk"; tasks: Task[] }
-    | null
-  >(null);
 
   useEffect(() => {
     if (!queryResetMounted.current) {
@@ -129,6 +117,8 @@ function TasksPageInner() {
     (keys: Selection) => setSelectionState({ scope: queryUrl, keys }),
     [queryUrl],
   );
+  const { busy, confirmAction, setConfirmAction, confirm, handleRowStatus, handleBulkStatus } =
+    useTaskActions({ refresh, setSelectedKeys });
 
   const selectedTasks = useMemo(() => {
     if (selectedKeys === "all") return tasks;
@@ -145,327 +135,6 @@ function TasksPageInner() {
   const archivedSelected = selectedTasks.filter((task) => task.status === "archived");
 
   const hasFilters = statusFilter !== "all" || Boolean(debouncedQuery);
-
-  const handleRowStatus = useCallback(
-    async (task: Task, nextStatus: "active" | "paused") => {
-      setBusy(true);
-      try {
-        await api<{ task: Task }>(`/api/tasks/${encodeURIComponent(task.id)}`, {
-          method: "PATCH",
-          body: JSON.stringify({ status: nextStatus, revision: task.revision }),
-        });
-        toast.success(
-          nextStatus === "paused"
-            ? t("taskStatus.pausedToast")
-            : task.status === "archived"
-              ? t("taskStatus.restored")
-              : t("taskStatus.resumedToast"),
-        );
-        notifyChange();
-        await refresh();
-      } catch (err) {
-        toast.danger(errorMessage(err, locale));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [locale, notifyChange, refresh, t],
-  );
-
-  const handleBulkStatus = useCallback(
-    async (targets: Task[], nextStatus: "active" | "paused" | "archived") => {
-      if (!targets.length) return;
-      setBusy(true);
-      try {
-        await api<{ results: Array<{ id: string; success: boolean; error?: string }> }>(
-          "/api/tasks",
-          {
-            method: "PATCH",
-            body: JSON.stringify({
-              status: nextStatus,
-              items: targets.map((task) => ({ id: task.id, revision: task.revision })),
-            }),
-          },
-        );
-        toast.success(t("taskStatus.bulkDone"));
-        setSelectedKeys(new Set());
-        notifyChange();
-        await refresh();
-      } catch (err) {
-        toast.danger(errorMessage(err, locale));
-      } finally {
-        setBusy(false);
-        setConfirmAction(null);
-      }
-    },
-    [locale, notifyChange, refresh, setSelectedKeys, t],
-  );
-
-  const handleBulkDelete = useCallback(
-    async (targets: Task[]) => {
-      if (!targets.length) return;
-      setBusy(true);
-      try {
-        const res = await api<{ results: Array<{ id: string; success: boolean; error?: string }> }>(
-          "/api/tasks",
-          {
-            method: "DELETE",
-            body: JSON.stringify({
-              items: targets.map((task) => ({ id: task.id, revision: task.revision })),
-            }),
-          },
-        );
-        const successCount = res.results.filter((r) => r.success).length;
-        const failedCount = res.results.length - successCount;
-        if (failedCount > 0) {
-          toast.warning(
-            t("taskStatus.bulkDeletedPartial", { success: successCount, failed: failedCount }),
-          );
-        } else {
-          toast.success(t("taskStatus.bulkDeleted", { count: successCount }));
-        }
-        setSelectedKeys(new Set());
-        notifyChange();
-        await refresh();
-      } catch (err) {
-        toast.danger(errorMessage(err, locale));
-      } finally {
-        setBusy(false);
-        setConfirmAction(null);
-      }
-    },
-    [locale, notifyChange, refresh, setSelectedKeys, t],
-  );
-
-  const handleSingleArchive = useCallback(
-    async (task: Task) => {
-      setBusy(true);
-      try {
-        await api<{ archived: boolean }>(`/api/tasks/${encodeURIComponent(task.id)}`, {
-          method: "DELETE",
-          headers: { "if-match": String(task.revision) },
-        });
-        toast.success(t("taskStatus.archivedToast"));
-        notifyChange();
-        await refresh();
-      } catch (err) {
-        toast.danger(errorMessage(err, locale));
-      } finally {
-        setBusy(false);
-        setConfirmAction(null);
-      }
-    },
-    [locale, notifyChange, refresh, t],
-  );
-
-  const handleSingleDelete = useCallback(
-    async (task: Task) => {
-      setBusy(true);
-      try {
-        await api<{ deleted: boolean }>(`/api/tasks/${encodeURIComponent(task.id)}?permanent=1`, {
-          method: "DELETE",
-          headers: { "if-match": String(task.revision) },
-        });
-        toast.success(t("taskStatus.deleted"));
-        notifyChange();
-        await refresh();
-      } catch (err) {
-        toast.danger(errorMessage(err, locale));
-      } finally {
-        setBusy(false);
-        setConfirmAction(null);
-      }
-    },
-    [locale, notifyChange, refresh, t],
-  );
-
-  const renderRowMenu = useCallback(
-    (task: Task) => (
-      <Dropdown>
-        <Button
-          isIconOnly
-          aria-label={t("taskStatus.moreNamed", { name: task.name })}
-          size="sm"
-          variant="ghost"
-        >
-          <Glyph name="ellipsisVertical" size={16} />
-        </Button>
-        <Dropdown.Popover className="min-w-[180px]" placement="bottom end">
-          <Dropdown.Menu
-            onAction={(key) => {
-              const action = String(key);
-              if (action === "view") openReminderDetails(task);
-              else if (action === "edit") openEditReminder(task);
-              else if (action === "duplicate") openDuplicateReminder(task);
-              else if (action === "pause") void handleRowStatus(task, "paused");
-              else if (action === "resume") void handleRowStatus(task, "active");
-              else if (action === "archive") setConfirmAction({ kind: "archive-one", task });
-              else if (action === "delete") setConfirmAction({ kind: "delete-one", task });
-            }}
-          >
-            <Dropdown.Item id="view" textValue={tx("overview.viewDetails")}>
-              <Glyph name="info" size={15} className="text-muted" />
-              <Label>{tx("overview.viewDetails")}</Label>
-            </Dropdown.Item>
-            {task.status !== "archived" && (
-              <Dropdown.Item id="edit" textValue={t("reminder.edit")}>
-                <Glyph name="edit" size={15} className="text-muted" />
-                <Label>{t("reminder.edit")}</Label>
-              </Dropdown.Item>
-            )}
-            <Dropdown.Item id="duplicate" textValue={t("taskStatus.copy")}>
-              <Glyph name="copy" size={15} className="text-muted" />
-              <Label>{t("taskStatus.copy")}</Label>
-            </Dropdown.Item>
-
-            {task.status === "active" && (
-              <Dropdown.Item id="pause" textValue={t("taskStatus.pause")}>
-                <Glyph name="pause" size={15} className="text-muted" />
-                <Label>{t("taskStatus.pause")}</Label>
-              </Dropdown.Item>
-            )}
-            {(task.status === "paused" || task.status === "archived") && (
-              <Dropdown.Item
-                id="resume"
-                textValue={
-                  task.status === "archived" ? t("taskStatus.restore") : t("taskStatus.resume")
-                }
-              >
-                <Glyph name="play" size={15} className="text-muted" />
-                <Label>
-                  {task.status === "archived" ? t("taskStatus.restore") : t("taskStatus.resume")}
-                </Label>
-              </Dropdown.Item>
-            )}
-
-            <Separator />
-
-            {task.status !== "archived" ? (
-              <Dropdown.Item id="archive" textValue={t("taskStatus.archive")} variant="danger">
-                <Glyph name="archive" size={15} className="text-danger" />
-                <Label>{t("taskStatus.archive")}</Label>
-              </Dropdown.Item>
-            ) : (
-              <Dropdown.Item id="delete" textValue={t("taskStatus.delete")} variant="danger">
-                <Glyph name="trash" size={15} className="text-danger" />
-                <Label>{t("taskStatus.delete")}</Label>
-              </Dropdown.Item>
-            )}
-          </Dropdown.Menu>
-        </Dropdown.Popover>
-      </Dropdown>
-    ),
-    [
-      handleRowStatus,
-      openDuplicateReminder,
-      openEditReminder,
-      openReminderDetails,
-      t,
-      tx,
-    ],
-  );
-
-  const columns: DataGridColumn<Task>[] = useMemo(
-    () => [
-      {
-        id: "name",
-        header: t("taskStatus.tableName"),
-        isRowHeader: true,
-        minWidth: 230,
-        cell: (task) => (
-          <div className="flex min-w-0 flex-col gap-0.5 py-0.5">
-            <button
-              className="text-foreground hover:text-accent truncate text-start text-sm font-semibold"
-              type="button"
-              onClick={() => openReminderDetails(task)}
-            >
-              {task.name}
-            </button>
-            {task.description && (
-              <span className="text-muted truncate text-xs">{task.description}</span>
-            )}
-            {task.lastError && (
-              <span className="text-danger truncate text-[11px]">{task.lastError}</span>
-            )}
-          </div>
-        ),
-      },
-      {
-        id: "schedule",
-        header: tx("tasks.scheduleSummary"),
-        minWidth: 165,
-        cell: (task) => (
-          <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-1.5">
-              <span className="text-foreground text-xs font-medium">
-                {t(`preset.${task.preset}`)}
-              </span>
-              {task.preset === "custom" && (
-                <code className="text-muted font-mono text-[11px]">{task.cron}</code>
-              )}
-            </div>
-            <span className="text-muted text-[11px]">{task.timeZone}</span>
-          </div>
-        ),
-      },
-      {
-        id: "nextRunAt",
-        header: t("taskStatus.nextRun"),
-        minWidth: 185,
-        cell: (task) => (
-          <div className="flex flex-col gap-0.5">
-            <span className="text-foreground text-xs font-medium tabular-nums">
-              {task.nextRunAt
-                ? formatTime(task.nextRunAt, { timeZone: displayTimeZone }, locale)
-                : task.status === "paused"
-                  ? t("taskStatus.resumeAfterPause")
-                  : t("common.noSchedule")}
-            </span>
-            {task.endDate && (
-              <span className="text-muted text-[11px] tabular-nums">
-                {t("taskStatus.endsAt", { date: task.endDate }).replace(/^\s*·\s*/, "")}
-              </span>
-            )}
-          </div>
-        ),
-      },
-      {
-        id: "counts",
-        header: t("taskStatus.deliveryCount"),
-        minWidth: 135,
-        cell: (task) => (
-          <div className="flex flex-col gap-0.5 text-xs tabular-nums">
-            <span className="text-foreground font-medium">
-              {t("taskStatus.sentCount", { count: task.sentCount })}
-            </span>
-            <span className="text-muted text-[11px]">
-              {task.repeatCount !== null
-                ? t("taskStatus.queuedOf", {
-                    queued: task.queuedCount,
-                    total: task.repeatCount,
-                  })
-                : t("taskStatus.queuedCount", { queued: task.queuedCount })}
-              {task.pendingCount > 0 ? ` · ${t("taskStatus.pendingCount", { count: task.pendingCount })}` : ""}
-            </span>
-          </div>
-        ),
-      },
-      {
-        id: "status",
-        header: t("taskStatus.status"),
-        minWidth: 115,
-        cell: (task) => <TaskStatusChip status={task.status} />,
-      },
-      {
-        id: "actions",
-        header: "",
-        align: "end",
-        width: 64,
-        cell: (task) => renderRowMenu(task),
-      },
-    ],
-    [displayTimeZone, locale, openReminderDetails, renderRowMenu, t, tx],
-  );
 
   const emptyBlock = (
     <Card className="p-8">
@@ -622,55 +291,15 @@ function TasksPageInner() {
         emptyBlock
       ) : (
         <>
-          <div className="hidden md:block">
-            <DataGrid
-              aria-label={t("taskStatus.reminderList")}
-              columns={columns}
-              data={tasks}
-              getRowId={(item) => item.id}
-              selectedKeys={selectedKeys}
-              selectionMode="multiple"
-              showSelectionCheckboxes
-              variant="primary"
-              onSelectionChange={setSelectedKeys}
-            />
-          </div>
-
-          <div className="md:hidden">
-            <ListView
-              aria-label={t("taskStatus.reminderList")}
-              items={tasks}
-              selectedKeys={selectedKeys}
-              selectionMode="multiple"
-              variant="primary"
-              onSelectionChange={setSelectedKeys}
-            >
-              {(task) => (
-                <ListView.Item id={task.id} textValue={task.name}>
-                  <ListView.ItemContent>
-                    <div className="flex min-w-0 flex-1 flex-col gap-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          className="text-foreground truncate text-start text-sm font-semibold"
-                          type="button"
-                          onClick={() => openReminderDetails(task)}
-                        >
-                          {task.name}
-                        </button>
-                        <TaskStatusChip status={task.status} />
-                      </div>
-                      <ListView.Description>
-                        {task.nextRunAt
-                          ? formatTime(task.nextRunAt, { timeZone: displayTimeZone }, locale)
-                          : t("common.noSchedule")}
-                      </ListView.Description>
-                    </div>
-                  </ListView.ItemContent>
-                  <ListView.ItemAction>{renderRowMenu(task)}</ListView.ItemAction>
-                </ListView.Item>
-              )}
-            </ListView>
-          </div>
+          <TaskCollection
+            tasks={tasks}
+            selectedKeys={selectedKeys}
+            onSelectionChange={setSelectedKeys}
+            displayTimeZone={displayTimeZone}
+            busy={busy}
+            onStatus={handleRowStatus}
+            onConfirm={setConfirmAction}
+          />
 
           {data && (
             <PaginationBar
@@ -778,74 +407,12 @@ function TasksPageInner() {
         </div>
       </ActionBar>
 
-      {/* Confirmation Dialog */}
-      <AlertDialog.Backdrop
-        isOpen={confirmAction !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirmAction(null);
-        }}
-      >
-        <AlertDialog.Container size="sm">
-          <AlertDialog.Dialog>
-            <AlertDialog.Header>
-              <AlertDialog.Icon
-                status={
-                  confirmAction?.kind === "delete-one" || confirmAction?.kind === "delete-bulk"
-                    ? "danger"
-                    : "warning"
-                }
-              />
-              <AlertDialog.Heading>
-                {confirmAction?.kind === "archive-one" &&
-                  t("taskStatus.archiveTitle", { name: confirmAction.task.name })}
-                {confirmAction?.kind === "delete-one" &&
-                  t("taskStatus.deleteTitle", { name: confirmAction.task.name })}
-                {confirmAction?.kind === "archive-bulk" && t("taskStatus.bulkArchiveTitle")}
-                {confirmAction?.kind === "delete-bulk" &&
-                  t("taskStatus.bulkDeleteTitle", { count: confirmAction.tasks.length })}
-              </AlertDialog.Heading>
-            </AlertDialog.Header>
-            <AlertDialog.Body>
-              <p className="text-muted text-sm leading-relaxed">
-                {confirmAction?.kind === "archive-one" && t("taskStatus.archiveDescription")}
-                {confirmAction?.kind === "delete-one" && t("taskStatus.deleteDescription")}
-                {confirmAction?.kind === "archive-bulk" && t("taskStatus.bulkArchiveDescription")}
-                {confirmAction?.kind === "delete-bulk" && t("taskStatus.bulkDeleteDescription")}
-              </p>
-            </AlertDialog.Body>
-            <AlertDialog.Footer>
-              <Button variant="outline" onPress={() => setConfirmAction(null)}>
-                {t("common.cancel")}
-              </Button>
-              <Button
-                isPending={busy}
-                variant={
-                  confirmAction?.kind === "delete-one" || confirmAction?.kind === "delete-bulk"
-                    ? "danger"
-                    : "primary"
-                }
-                onPress={() => {
-                  if (!confirmAction) return;
-                  if (confirmAction.kind === "archive-one") {
-                    void handleSingleArchive(confirmAction.task);
-                  } else if (confirmAction.kind === "delete-one") {
-                    void handleSingleDelete(confirmAction.task);
-                  } else if (confirmAction.kind === "archive-bulk") {
-                    void handleBulkStatus(confirmAction.tasks, "archived");
-                  } else if (confirmAction.kind === "delete-bulk") {
-                    void handleBulkDelete(confirmAction.tasks);
-                  }
-                }}
-              >
-                {confirmAction?.kind === "archive-one" && t("taskStatus.archiveConfirm")}
-                {confirmAction?.kind === "archive-bulk" && t("taskStatus.bulkArchiveConfirm")}
-                {(confirmAction?.kind === "delete-one" || confirmAction?.kind === "delete-bulk") &&
-                  t("taskStatus.delete")}
-              </Button>
-            </AlertDialog.Footer>
-          </AlertDialog.Dialog>
-        </AlertDialog.Container>
-      </AlertDialog.Backdrop>
+      <TaskConfirmationDialog
+        action={confirmAction}
+        busy={busy}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => { void confirm(); }}
+      />
     </div>
   );
 }

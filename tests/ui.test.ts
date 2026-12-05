@@ -1,20 +1,31 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { api, ApiError, clientPresetCron, createIdempotencyKey, duplicateStart, errorMessage, formatTime, localInputValue, toOffsetDateTime, validApiPayload } from "../lib/ui";
+import { addCalendarDays, api, ApiError, clientPresetCron, createIdempotencyKey, deliveryQueueState, duplicateStart, errorMessage, formatRelativeCountdown, formatTime, localDateValue, localInputValue, localizeDeliveryDiagnostic, toOffsetDateTime, validApiPayload } from "../lib/ui";
 import { createResourcePoller } from "../lib/resource";
+import { translate } from "../lib/i18n";
 
 test("API clients reject HTML or structurally invalid success payloads", () => {
   assert.equal(validApiPayload("/api/tasks", { tasks: [] }), true);
   assert.equal(validApiPayload("/api/overview", {
     tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [], stats: { active: 0, paused: 0, todaySent: 0, totalSent: 0 },
-    deliveries: { pending: 0, retrying: 0, nextRetryAt: null },
+    deliveries: { pending: 0, retrying: 0, needsAttention: 0, nextRetryAt: null },
     defaultChannel: { type: "bark", credentialConfigured: false }, serverTime: "2030-01-01T00:00:00Z",
   }), true);
   assert.equal(validApiPayload("/api/tasks", {}), false);
-  assert.equal(validApiPayload("/api/session", { authenticated: false }), true);
+  assert.equal(validApiPayload("/api/session", { authenticated: false }), false);
+  assert.equal(validApiPayload("/api/session", { authenticated: false, initialized: true, setupEnabled: false, setupTokenRequired: false }), true);
+  assert.equal(validApiPayload("/api/session", { authenticated: true }, "POST"), true);
+  assert.equal(validApiPayload("/api/session", { authenticated: false }, "POST"), false);
+  assert.equal(validApiPayload("/api/session", { authenticated: false }, "DELETE"), true);
   assert.equal(validApiPayload("/api/session", { authenticated: false, initialized: false, setupEnabled: true, setupTokenRequired: true }), true);
   assert.equal(validApiPayload("/api/session", { authenticated: false, initialized: false, setupEnabled: true }), false);
   assert.equal(validApiPayload("/api/deliveries", { deliveries: "not-an-array", total: 0 }), false);
+  const deliveries = { deliveries: [], total: 0, page: 1, pageSize: 12 };
+  assert.equal(validApiPayload("/api/deliveries", deliveries), true);
+  assert.equal(validApiPayload("/api/deliveries", { removed: 0 }, "GET"), false);
+  assert.equal(validApiPayload("/api/deliveries", { removed: 0 }, "DELETE"), true);
+  assert.equal(validApiPayload("/api/deliveries", { results: [] }, "PATCH"), true);
+  assert.equal(validApiPayload("/api/deliveries", { removed: 0 }, "PATCH"), false);
   assert.equal(validApiPayload("/api/tasks/preview", { dates: ["not-a-date"] }), false);
   assert.equal(validApiPayload("/api/tasks/preview", { dates: ["2030-02-31T01:00:00Z"] }), false);
   assert.equal(validApiPayload("/api/tasks/preview", { dates: ["2030-02-28T01:00:00Z"] }), true);
@@ -23,7 +34,7 @@ test("API clients reject HTML or structurally invalid success payloads", () => {
   assert.equal(validApiPayload("/api/overview", { tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [], stats: {}, deliveries: {}, serverTime: "2030-01-01T00:00:00Z" }), false);
   assert.equal(validApiPayload("/api/overview", {
     tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [], stats: { active: 0, paused: 0, todaySent: 0, totalSent: 0 },
-    deliveries: { pending: 0, retrying: 0, nextRetryAt: null },
+    deliveries: { pending: 0, retrying: 0, needsAttention: 0, nextRetryAt: null },
     defaultChannel: { type: "smtp", credentialConfigured: false }, serverTime: "2030-01-01T00:00:00Z",
   }), false);
   assert.equal(validApiPayload("/api/settings", { tasks: [] }), false);
@@ -45,6 +56,34 @@ test("the actual API client rejects HTML and malformed JSON success responses", 
   await assert.rejects(api("/api/tasks"), /格式无效/);
 });
 
+test("malformed unauthorized responses still dispatch the authentication transition", async (context) => {
+  const events: string[] = [];
+  const target = new EventTarget();
+  target.addEventListener("rubidium:unauthorized", () => events.push("unauthorized"));
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: target });
+  const fetcher = context.mock.method(globalThis, "fetch", async () =>
+    new Response("<html>unauthorized</html>", { status: 401, headers: { "content-type": "text/html" } }),
+  );
+
+  try {
+    await assert.rejects(api("/api/tasks"), (error: unknown) => error instanceof ApiError && error.status === 401);
+    assert.deepEqual(events, ["unauthorized"]);
+
+    fetcher.mock.mockImplementation(async () =>
+      new Response("{", { status: 401, headers: { "content-type": "application/json" } }),
+    );
+    await assert.rejects(api("/api/tasks"), (error: unknown) => error instanceof ApiError && error.status === 401);
+    assert.deepEqual(events, ["unauthorized", "unauthorized"]);
+
+    await assert.rejects(api("/api/session"), (error: unknown) => error instanceof ApiError && error.status === 401);
+    assert.deepEqual(events, ["unauthorized", "unauthorized"]);
+  } finally {
+    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
 test("API success validation rejects malformed schedule pages", async (context) => {
   const stamp = "2030-01-01T01:00:00Z";
   const item = { taskId: "reminder", occurrenceAt: stamp, name: "Reminder" };
@@ -60,12 +99,20 @@ test("API success validation rejects malformed schedule pages", async (context) 
 });
 
 test("bulk success validation requires a boolean outcome for every result", async (context) => {
-  context.mock.method(globalThis, "fetch", async () => Response.json({ results: [{ id: "reminder", success: "false" }] }));
+  context.mock.method(globalThis, "fetch", async (input: string | URL | Request) =>
+    Response.json(String(input).includes("/api/tasks/") ? { deleted: true } : { results: [{ id: "reminder", success: "false" }] }));
   for (const path of ["/api/tasks", "/api/deliveries"]) {
-    assert.equal(validApiPayload(path, { results: [{ id: "reminder", success: false }] }), true);
-    await assert.rejects(api(path), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
-    assert.equal(validApiPayload(path, { results: [null] }), false);
+    const method = "PATCH";
+    assert.equal(validApiPayload(path, { results: [{ id: "reminder", success: false }] }, method), true);
+    await assert.rejects(api(path, { method }), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
+    assert.equal(validApiPayload(path, { results: [null] }, method), false);
+    assert.equal(validApiPayload(path, { results: [{ id: "", success: true }] }, method), false);
+    assert.equal(validApiPayload(path, { results: [{ id: "reminder", success: true }, { id: "reminder", success: true }] }, method), false);
   }
+  assert.equal(validApiPayload("/api/tasks/one", { deleted: true }), false);
+  assert.equal(validApiPayload("/api/tasks/one", { results: [] }), false);
+  assert.equal(validApiPayload("/api/tasks/one", { archived: true }, "DELETE"), true);
+  await assert.rejects(api("/api/tasks/one"), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
 });
 
 test("security payloads cannot pass invalid expiry times or incomplete rows to rendering", () => {
@@ -73,10 +120,28 @@ test("security payloads cannot pass invalid expiry times or incomplete rows to r
   const token = { id: "token", name: "Reader", scope: "read", expiresAt: 0 };
   const security = { sessions: [session], tokens: [token], sessionPagination: { page: 1, pageSize: 10, total: 1 } };
   assert.equal(validApiPayload("/api/security?page=1", security), true);
+  assert.equal(validApiPayload("/api/security?page=1", { saved: true }), false);
+  assert.equal(validApiPayload("/api/security?page=1", { revoked: true }), false);
+  assert.equal(validApiPayload("/api/security", { saved: true }, "POST"), true);
+  assert.equal(validApiPayload("/api/security", { revoked: true }, "POST"), true);
+  assert.equal(validApiPayload("/api/security", { token: "secret" }, "POST"), true);
+  assert.equal(validApiPayload("/api/security", { saved: true, revoked: true }, "POST"), false);
+  assert.equal(validApiPayload("/api/security", security, "POST"), false);
   assert.equal(validApiPayload("/api/security", { ...security, sessions: [null] }), false);
   assert.equal(validApiPayload("/api/security", { ...security, tokens: [{ ...token, expiresAt: 9_000_000_000_000_000 }] }), false);
   assert.equal(validApiPayload("/api/security", { ...security, tokens: [{ ...token, scope: "admin" }] }), false);
   assert.equal(validApiPayload("/api/security", { ...security, sessions: [{ ...session, expiresAt: "tomorrow" }] }), false);
+});
+
+test("the API rejects valid success envelopes from a different operation", async (context) => {
+  const fetcher = context.mock.method(globalThis, "fetch", async () => Response.json({ saved: true }));
+  await assert.rejects(api("/api/security?page=1"), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
+
+  fetcher.mock.mockImplementation(async () => Response.json({ removed: 0 }));
+  await assert.rejects(api("/api/deliveries", { method: "PATCH" }), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
+
+  fetcher.mock.mockImplementation(async () => Response.json({ authenticated: false }));
+  await assert.rejects(api("/api/session"), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
 });
 
 test("audit payloads require complete events with valid timestamps", () => {
@@ -94,11 +159,48 @@ test("display preferences require valid scheduling zones and retention limits", 
   assert.equal(validApiPayload("/api/settings", { ...payload, settings: { ...settings, historyRetentionDays: -1 } }), false);
   const overview = {
     tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [], stats: { active: 0, paused: 0, todaySent: 0, totalSent: 0 },
-    deliveries: { pending: 0, retrying: 0, nextRetryAt: null },
+    deliveries: { pending: 0, retrying: 0, needsAttention: 0, nextRetryAt: null },
     defaultChannel: { type: "bark", credentialConfigured: false }, serverTime: "2030-01-01T00:00:00Z", displayTimeZone: "UTC",
   };
   assert.equal(validApiPayload("/api/overview", overview), true);
   assert.equal(validApiPayload("/api/overview", { ...overview, displayTimeZone: "Mars/Olympus" }), false);
+});
+
+test("queue KPI prioritizes deliveries needing attention and localizes its count", () => {
+  const deliveries = { pending: 2, retrying: 0, needsAttention: 2, nextRetryAt: null };
+  const overview = {
+    tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [],
+    stats: { active: 0, paused: 0, todaySent: 0, totalSent: 0 }, deliveries,
+    defaultChannel: { type: "bark", credentialConfigured: false }, serverTime: "2030-01-01T00:00:00Z",
+  };
+
+  assert.equal(validApiPayload("/api/overview", overview), true);
+  assert.equal(deliveryQueueState(deliveries), "needsAttention");
+  assert.equal(deliveryQueueState({ ...deliveries, retrying: 3 }), "needsAttention");
+  assert.equal(translate("en", "overview.needsAttention", { count: deliveries.needsAttention }), "Needs attention: 2");
+  assert.equal(translate("zh-CN", "overview.needsAttention", { count: deliveries.needsAttention }), "需处理：2 条");
+  assert.equal(translate("zh-TW", "overview.needsAttention", { count: deliveries.needsAttention }), "需處理：2 條");
+  assert.equal(deliveryQueueState({ ...deliveries, needsAttention: 0, retrying: 2 }), "retrying");
+  assert.equal(deliveryQueueState({ ...deliveries, needsAttention: 0, retrying: 0 }), "healthy");
+});
+
+test("overview payloads require a nonnegative integer attention count before rendering", async (context) => {
+  const overview = {
+    tasks: [], upcoming: [], upcomingDays: [], recent: [], activity: [],
+    stats: { active: 0, paused: 0, todaySent: 0, totalSent: 0 },
+    deliveries: { pending: 1, retrying: 0, nextRetryAt: null },
+    defaultChannel: { type: "bark", credentialConfigured: false }, serverTime: "2030-01-01T00:00:00Z",
+  };
+  const fetcher = context.mock.method(globalThis, "fetch", async () => Response.json(overview));
+  await assert.rejects(api("/api/overview"), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
+  for (const needsAttention of [undefined, null, -1, 1.5, "1", true, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(validApiPayload("/api/overview", { ...overview, deliveries: { ...overview.deliveries, needsAttention } }), false);
+  }
+  for (const needsAttention of [0, 1]) {
+    const payload = { ...overview, deliveries: { ...overview.deliveries, needsAttention } };
+    fetcher.mock.mockImplementation(async () => Response.json(payload));
+    assert.deepEqual(await api("/api/overview"), payload);
+  }
 });
 
 test("encrypted export responses require their encryption metadata before download", () => {
@@ -135,6 +237,46 @@ test("API error keys and interpolation values are localized without inspecting s
   });
   fetcher.mock.mockImplementation(async () => Response.json({ error: "server text", errorKey: "unknown.key" }, { status: 400 }));
   await assert.rejects(api("/api/session"), (error: unknown) => error instanceof ApiError && !error.localized);
+});
+
+test("a delivery retry conflict localizes by error key even when server prose changes", async (context) => {
+  const fetcher = context.mock.method(globalThis, "fetch");
+  for (const message of ["记录已送达、正在发送或已过期，无法重试", "投递当前不可重试", "Retry rejected after a state change", undefined]) {
+    fetcher.mock.mockImplementation(async () => Response.json({
+      ...(message === undefined ? {} : { error: message }), errorKey: "delivery.retryUnavailable",
+    }, { status: 409 }));
+
+    await assert.rejects(api("/api/deliveries/delivery-1/retry", { method: "POST" }), (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.localized?.key, "delivery.retryUnavailable");
+      assert.equal(errorMessage(error, "en"), "This delivery has already been sent, is in progress, or has expired and cannot be retried.");
+      assert.equal(errorMessage(error, "zh-TW"), "此投遞已送達、正在傳送或已過期，無法重試。");
+      assert.equal(errorMessage(error, "zh-CN"), "该投递已送达、正在发送或已过期，无法重试。");
+      return true;
+    });
+  }
+});
+
+test("retry prose alone cannot select a localized API error", async (context) => {
+  context.mock.method(globalThis, "fetch", async () => Response.json({
+    error: "记录已送达、正在发送或已过期，无法重试",
+  }, { status: 409 }));
+
+  await assert.rejects(api("/api/deliveries/delivery-1/retry", { method: "POST" }), (error: unknown) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.status, 409);
+    assert.equal(error.localized, undefined);
+    assert.equal(errorMessage(error, "en"), translate("en", "common.operationFailed"));
+    assert.equal(errorMessage(error, "zh-TW"), translate("zh-TW", "common.operationFailed"));
+    return true;
+  });
+});
+
+test("fixed delivery diagnostics localize while arbitrary provider messages remain intact", () => {
+  assert.equal(localizeDeliveryDiagnostic("已超过允许的延迟时间", "en"), "The maximum delivery delay was exceeded.");
+  assert.equal(localizeDeliveryDiagnostic("发送进程中断，无法确认上游接收状态", "zh-TW"), "傳送程序已中斷，無法確認上游是否已接收。");
+  assert.equal(localizeDeliveryDiagnostic("Connection refused", "zh-TW"), "Connection refused");
 });
 
 test("invalid task limits, calendar dates, and missing response defaults cannot reach rendering", () => {
@@ -219,6 +361,27 @@ test("task wall-clock conversion keeps preset days and rejects nonexistent DST t
   assert.equal(clientPresetCron("daily", "not-a-date"), "");
   assert.equal(toOffsetDateTime("2026-03-08T02:30", "America/New_York"), "");
   assert.equal(toOffsetDateTime("2026-11-01T01:30", "America/New_York"), "2026-11-01T05:30:00.000Z");
+});
+
+test("calendar day arithmetic keeps tomorrow aligned across daylight-saving changes", () => {
+  const now = new Date("2026-03-08T04:30:00.000Z");
+  const timeZone = "America/New_York";
+  const today = localDateValue(now, timeZone);
+
+  assert.equal(today, "2026-03-07");
+  assert.equal(addCalendarDays(today, 1), "2026-03-08");
+  assert.equal(localDateValue(new Date(now.getTime() + 86_400_000), timeZone), "2026-03-09");
+  assert.equal(addCalendarDays("2030-02-31", 1), "");
+});
+
+test("relative countdown units use the selected locale", () => {
+  const now = Date.parse("2030-01-01T00:00:00.000Z");
+  assert.equal(formatRelativeCountdown("2030-01-01T01:30:00.000Z", now, "en"), "1h 30m");
+  assert.equal(formatRelativeCountdown("2030-01-01T01:30:00.000Z", now, "zh-CN"), "1小时30分钟");
+  assert.equal(formatRelativeCountdown("2030-01-01T01:30:00.000Z", now, "zh-TW"), "1小時30分鐘");
+  assert.equal(formatRelativeCountdown("2030-01-02T12:00:00.000Z", now, "zh-TW"), "1天12小時");
+  assert.equal(formatRelativeCountdown("2030-01-02T00:30:00.000Z", now, "zh-TW"), "1天30分鐘");
+  assert.equal(formatRelativeCountdown("2030-01-01T00:00:30.000Z", now, "zh-TW"), "");
 });
 
 test("wall-clock conversion preserves an unchanged saved instant in a DST overlap", () => {

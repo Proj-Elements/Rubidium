@@ -237,10 +237,21 @@ export function importDatabaseSnapshot(path: string): void {
       if (database.prepare("SELECT 1 FROM deliveries WHERE status = 'sending' LIMIT 1").get()) {
         throw new DomainError("仍有发送中的通知，请等待发送结束后再导入数据", 409);
       }
+      const { revision } = database.prepare(`SELECT MAX(revision) revision FROM (
+        SELECT revision FROM tasks UNION ALL SELECT revision FROM devices
+        UNION ALL SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'revision'
+        UNION ALL SELECT revision FROM rubidium_import.tasks UNION ALL SELECT revision FROM rubidium_import.devices
+        UNION ALL SELECT CAST(value AS INTEGER) FROM rubidium_import.settings WHERE key = 'revision'
+      )`).get() as { revision: number };
+      const nextRevision = revision + 1;
+      if (!Number.isSafeInteger(nextRevision) || nextRevision < 1) throw new DomainError("导入版本号超出支持范围", 409);
       for (const table of REPLACE_TABLES) database.exec(`DELETE FROM ${table}`);
       for (const table of COPY_TABLES) database.exec(`INSERT INTO ${table} SELECT * FROM rubidium_import.${table}`);
       database.exec("DELETE FROM settings WHERE key NOT IN ('password_override', 'password_revision')");
       database.exec("INSERT INTO settings SELECT * FROM rubidium_import.settings WHERE key NOT IN ('password_override', 'password_revision')");
+      database.prepare("UPDATE tasks SET revision = ?").run(nextRevision);
+      database.prepare("UPDATE devices SET revision = ?").run(nextRevision);
+      database.prepare("UPDATE settings SET value = ? WHERE key = 'revision'").run(String(nextRevision));
       if (database.prepare("PRAGMA foreign_key_check").all().length) throw new DomainError("导入后的数据完整性校验失败");
       auditEvent("data.import", "encrypted-export");
     });

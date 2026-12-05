@@ -34,7 +34,7 @@ import {
   type Delivery,
   type DeliveryFilter,
 } from "@/lib/types";
-import { api, errorMessage, formatTime } from "@/lib/ui";
+import { api, errorMessage, formatTime, localizeDeliveryDiagnostic } from "@/lib/ui";
 
 const PAGE_SIZE = 12;
 type FilterValue = "all" | DeliveryFilter;
@@ -273,7 +273,7 @@ function DeliveriesPageInner() {
               {delivery.description || tx("deliveries.noBody")}
             </span>
             {delivery.lastError && (
-              <span className="text-danger truncate text-[11px]">{delivery.lastError}</span>
+              <span className="text-danger truncate text-[11px]">{localizeDeliveryDiagnostic(delivery.lastError, locale)}</span>
             )}
           </div>
         ),

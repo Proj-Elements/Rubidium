@@ -10,7 +10,7 @@
 - 附带 `Authorization` 请求头的请求不会回退到 Cookie。`/api/security`、`/api/audit` 和网页导入导出只认有效的浏览器会话 Cookie；调用时不要附带该请求头。会话通过 `/api/session` 创建。
 - MCP 只接受 Bearer API token，不接受 Cookie。只读 token 可以发现工具、执行只读工具；写工具需要 `write` token。
 - JSON API 成功时返回该路由定义的 JSON 对象。输入有误、业务冲突和资源不存在统一返回 `{ "error": "..." }`；预期之外的故障返回脱敏的 500。经过 `apiRoute` 包装的响应会带上 `x-request-id`。
-- JSON 请求体最大 64 KiB。`POST`、`PUT`、`PATCH` 这类变更必须带 `Content-Type: application/json`，并通过同源检查；`DELETE` 同样会拒绝跨站来源。
+- 普通 JSON API 与 MCP 请求体最大 64 KiB；加密导入 `POST /api/data/import` 单独允许最多 60 MiB。`POST`、`PUT`、`PATCH` 这类变更必须带 `Content-Type: application/json`，并通过同源检查；`DELETE` 同样会拒绝跨站来源。
 - 修订号对不上返回 `409`，缺修订号或修订号无效返回 `428`。除非请求本身用了幂等键，否则不要自动重放有副作用的请求。
 
 ## HTTP API
@@ -40,8 +40,9 @@
 | 方法与路径 | 鉴权 | 输入 | 成功结果与常见错误 |
 | --- | --- | --- | --- |
 | `GET /api/tasks` | 普通数据 API | 可选 `page`、`pageSize`、`status`、`q`。只要带了任一分页或筛选参数就启用分页；`pageSize` 最大 50，搜索词最多 200 字。状态取 `active`、`paused`、`completed`、`archived`。 | 不带筛选时返回 `{ tasks }`；分页时返回 `{ tasks, total, page, pageSize }`。不指定状态时默认排除已归档任务。错误：`400` 分页、状态或搜索参数无效。 |
+| `GET /api/tasks/{id}` | 普通数据 API | 任务 ID，最多 100 个字符。 | `{ task }`，返回包含暂停和归档任务在内仍存在的单条任务。错误：`400` ID 无效，`401` 未授权，`404` 任务不存在。 |
 | `POST /api/tasks` | 写权限 | 任务字段；可选请求头 `Idempotency-Key`（16–128 个字母、数字、`_`、`-`）。 | `201 { task }`。幂等键重复且内容相同时返回同一个任务；同一个键配不同内容返回 `409`。字段、Cron、设备或排期无效返回 `400`。 |
-| `PATCH /api/tasks` | 写权限 | `{ status: "active" | "paused" | "archived", items: [{ id, revision }] }`；每批 1–50 项。 | `{ results: [{ id, success, error? }] }`。整体参数无效返回 `400`；单条的状态冲突在对应结果里报告。 |
+| `PATCH /api/tasks` | 写权限 | `{ status: "active" | "paused" | "archived", items: [{ id, revision }] }`；每批 1–50 项，ID 不得重复且最多 100 个字符。 | `{ results: [{ id, success, error? }] }`。整体参数无效返回 `400`；单条的状态冲突在对应结果里报告。 |
 | `DELETE /api/tasks` | 写权限 | `{ items: [{ id, revision }] }`；每批 1–50 项，ID 不得重复。 | 对每项执行永久删除并返回 `{ results: [{ id, success, error? }] }`；仅已归档且 revision 匹配的任务可删除，单项冲突在结果中报告。 |
 | `PUT /api/tasks/{id}` | 写权限 | 完整任务字段，外加必填的 `revision`。 | `{ task }`。`400` 校验失败，`404` 不存在，`409` 版本冲突、任务已结束或恢复积压还没追平。 |
 | `PATCH /api/tasks/{id}` | 写权限 | `{ status: "active" | "paused", revision }`。 | `{ task }`。这里不支持归档；要归档请用 DELETE 或批量 PATCH。错误：`400` 状态无效，`404` 不存在，`409` 状态或版本冲突。 |
@@ -58,7 +59,7 @@ curl -sS https://rubidium.example/api/tasks \
   --data '{"name":"喝水","description":"","startsAt":"2030-11-05T09:00:00+08:00","preset":"weekdays","cron":"0 9 * * 1-5","repeatCount":10,"timeZone":"Asia/Shanghai"}'
 ```
 
-目前没有 `GET /api/tasks/{id}` 这种单条查询路由；要取单条，可以用 `GET /api/tasks?q=...` 搜。MCP 那边提供了 `get_task`。
+概览只携带有限的提醒样本；完整排期中的提醒可通过 `GET /api/tasks/{id}` 按 ID 查询。
 
 ### 投递记录
 
@@ -129,7 +130,7 @@ curl -sS https://rubidium.example/api/mcp \
 | `delete_channel` | write | `{ id, revision }` | 删除没被引用的渠道；默认通知渠道不能删。 |
 | `test_channel` | write | `{ id }` | 真发一条测试通知，不写投递历史。 |
 
-MCP 的写工具直接调用现有的 API handler，不会绕过 API token scope、schema 校验、同源保护、修订号和业务冲突检查。读取单条任务之所以走数据库，是因为 HTTP API 目前没有单条 GET 路由；MCP 会先检查同样的 Bearer 读权限，再执行脱敏查询。设备密钥、访问密码、Cookie、API token 原文、加密备份口令和安全审计记录，都不会通过 MCP 暴露。
+MCP 的写工具直接调用现有的 API handler，不会绕过 API token scope、schema 校验、同源保护、修订号和业务冲突检查。MCP 的 `get_task` 与 HTTP 单条查询都会按 ID 返回脱敏后的任务，不返回设备密钥。设备密钥、访问密码、Cookie、API token 原文、加密备份口令和安全审计记录，都不会通过 MCP 暴露。
 
 工具调用的例子：
 

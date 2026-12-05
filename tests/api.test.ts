@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import type { Dashboard, Task } from "../lib/types";
+import { validApiPayload } from "../lib/ui";
 
 const directory = mkdtempSync(join(tmpdir(), "barker-api-"));
 process.env.RUBIDIUM_DATA_DIR = directory;
@@ -90,17 +92,60 @@ test("logout only clears cookies for browser requests and remains idempotent wit
   assert.equal((await logout({})).status, 200);
 });
 
-test("repeated wrong logins lock out further guesses including correct passwords", async () => {
+test("repeated login failures only lock the browser holding the signed limiter cookie", async () => {
+  const firstStatus = await session.GET(request("/api/session", "GET", undefined, false));
+  const firstLimiter = firstStatus.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(firstLimiter?.startsWith("rubidium_login_limiter="));
   let failed: Response | undefined;
-  for (let attempt = 0; attempt < 5; attempt += 1) failed = await session.POST(request("/api/session", "POST", { password: "wrong password" }, false));
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    failed = await session.POST(request("/api/session", "POST", { password: "wrong password" }, false, { cookie: firstLimiter! }));
+  }
   assert.equal(failed?.status, 429);
   assert.ok(Number(failed?.headers.get("retry-after")) > 0);
-  const correct = await session.POST(request("/api/session", "POST", { password: "api-test-password-1234" }, false));
+  const firstCookie = request("/api/session", "POST", { password: "api-test-password-1234" }, false, { cookie: firstLimiter! });
+  const correct = await session.POST(firstCookie);
   assert.equal(correct.status, 429);
-  const change = await security.POST(request("/api/security", "POST", { action: "password", current: "api-test-password-1234", next: "new-api-test-password" }));
+
+  const secondStatus = await session.GET(request("/api/session", "GET", undefined, false));
+  const secondLimiter = secondStatus.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(secondLimiter?.startsWith("rubidium_login_limiter="));
+  const otherBrowserLogin = await session.POST(request("/api/session", "POST", { password: "api-test-password-1234" }, false, { cookie: secondLimiter! }));
+  assert.equal(otherBrowserLogin.status, 200);
+
+  const change = await security.POST(request("/api/security", "POST", { action: "password", current: "api-test-password-1234", next: "new-api-test-password" }, true, {
+    cookie: `rubidium_session=${auth.createSessionToken()}; ${firstLimiter}`,
+  }));
   assert.equal(change.status, 429);
   assert.ok(Number(change.headers.get("retry-after")) > 0);
   assert.equal((await change.json()).errorKey, "errors.currentPasswordInvalid");
+});
+
+test("the shared login lockout covers rotating cookies and password changes without revoking existing access", async (context) => {
+  context.mock.timers.enable({ apis: ["Date"], now: 2_000_000_000_000 });
+  auth.__resetFailedLoginsForTests();
+  context.after(() => auth.__resetFailedLoginsForTests());
+  const cookie = `rubidium_session=${auth.createSessionToken()}`;
+  const token = auth.createApiToken("Existing access during lockout", "read", 1);
+  for (let attempt = 0; attempt < 999; attempt += 1) auth.verifyPassword("wrong", Date.now(), `budget-client-${attempt}`);
+  const threshold = await session.POST(request("/api/session", "POST", { password: "wrong" }, false));
+  assert.equal(threshold.status, 429);
+  assert.equal(threshold.headers.get("retry-after"), "30");
+  for (const forwarded of ["192.0.2.10", "192.0.2.11"]) {
+    const blocked = await session.POST(request("/api/session", "POST", { password: "api-test-password-1234" }, false, { "x-real-ip": forwarded }));
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.headers.get("retry-after"), "30");
+    assert.ok(blocked.headers.getSetCookie().some((value) => value.startsWith("rubidium_login_limiter=")));
+  }
+  const change = await security.POST(request("/api/security", "POST", {
+    action: "password", current: "api-test-password-1234", next: "unused-new-password",
+  }, false, { cookie }));
+  assert.equal(change.status, 429);
+  assert.equal(change.headers.get("retry-after"), "30");
+  assert.equal((await tasks.GET(request("/api/tasks", "GET", undefined, false, { cookie }))).status, 200);
+  assert.equal((await tasks.GET(request("/api/tasks", "GET", undefined, false, { authorization: `Bearer ${token}` }))).status, 200);
+  context.mock.timers.tick(30_001);
+  const recovered = await session.POST(request("/api/session", "POST", { password: "api-test-password-1234" }, false));
+  assert.equal(recovered.status, 200);
 });
 
 test("settings contain preferences only and never channel credentials", async () => {
@@ -110,6 +155,121 @@ test("settings contain preferences only and never channel credentials", async ()
   const payload = await (await settings.GET(request("/api/settings"))).json();
   assert.deepEqual(payload.settings, value);
   for (const key of ["endpoint", "deviceKey", "deviceKeyConfigured"]) assert.equal(key in payload.settings || key in payload, false);
+});
+
+test("single task reads require data authorization and return complete or missing tasks", async () => {
+  const created = database.createTask({ ...input, name: "Single task lookup" });
+  const context = { params: Promise.resolve({ id: created.id }) };
+  const lookup = (id: string, authorized = true, headers: Record<string, string> = {}) =>
+    task.GET(request(`/api/tasks/${id}`, "GET", undefined, authorized, headers), { params: Promise.resolve({ id }) });
+
+  assert.equal((await lookup(created.id, false)).status, 401);
+  const reader = auth.createApiToken("Single task reader", "read", 1);
+  const response = await lookup(created.id, false, { authorization: `Bearer ${reader}` });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).task, created);
+  assert.ok(response.headers.get("x-request-id"));
+
+  const sessionCookie = `rubidium_session=${auth.createSessionToken()}`;
+  assert.equal((await task.GET(request(`/api/tasks/${created.id}`, "GET", undefined, false, { cookie: sessionCookie }), context)).status, 200);
+  assert.equal((await lookup(created.id, false, { cookie: sessionCookie, authorization: "Bearer invalid-token" })).status, 401);
+  assert.equal((await lookup("x".repeat(101))).status, 400);
+  assert.equal((await lookup("missing-task")).status, 404);
+
+  database.deleteTask(created.id, new Date(), created.revision);
+  assert.equal((await lookup(created.id)).status, 200);
+  database.permanentlyDeleteTask(created.id, database.getTask(created.id)!.revision);
+  assert.equal((await lookup(created.id)).status, 404);
+});
+
+test("single task GET resolves complete agenda entries omitted from the overview sample", async (context) => {
+  context.mock.timers.enable({ apis: ["Date"], now: new Date("2029-11-03T00:00:00.000Z") });
+  const fixtures: Task[] = [];
+  try {
+    for (let index = 0; index < 6; index += 1) {
+      fixtures.push(database.createTask({
+        ...input,
+        name: `Agenda lookup ${index}`,
+        startsAt: "2029-11-05T09:00:00+08:00",
+        preset: "once",
+        cron: "0 9 * * *",
+        repeatCount: 1,
+      }));
+    }
+    const overviewResponse = await overview.GET(request("/api/overview"));
+    assert.equal(overviewResponse.status, 200);
+    const sampled = await overviewResponse.json() as Dashboard;
+    const fixturesInSample = sampled.tasks.filter((candidate) => fixtures.some((fixture) => fixture.id === candidate.id));
+    assert.equal(fixturesInSample.length, 4);
+    const upcomingResponse = await upcoming.GET(request("/api/upcoming"));
+    assert.equal(upcomingResponse.status, 200);
+    const agenda = await upcomingResponse.json() as { items: Array<{ taskId: string }> };
+    const omitted = fixtures.find((fixture) => !sampled.tasks.some((candidate) => candidate.id === fixture.id));
+    assert.ok(omitted);
+    assert.ok(agenda.items.some((item) => item.taskId === omitted.id));
+
+    const path = `/api/tasks/${omitted.id}`;
+    const response = await task.GET(request(path), { params: Promise.resolve({ id: omitted.id }) });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.deepEqual(payload, { task: omitted });
+    assert.equal(validApiPayload(path, payload), true);
+    assert.equal(validApiPayload(path, { task: { ...omitted, notification: undefined } }), false);
+  } finally {
+    for (const fixture of fixtures) {
+      database.deleteTask(fixture.id, new Date(), fixture.revision);
+      database.permanentlyDeleteTask(fixture.id, database.getTask(fixture.id)!.revision);
+    }
+  }
+});
+
+test("overview reports pending manual-only deliveries as needing attention", async (testContext) => {
+  const baseline = database.deliverySummary();
+  const raw = database.__rawDatabaseForTests();
+  const now = new Date();
+  const reminder = database.createTask({
+    ...input,
+    name: "Needs attention API",
+    startsAt: new Date(now.getTime() + 60_000).toISOString(),
+    preset: "once",
+    repeatCount: 1,
+  }, now);
+  testContext.after(() => {
+    raw.prepare("DELETE FROM deliveries WHERE task_id = ?").run(reminder.id);
+    raw.prepare("DELETE FROM tasks WHERE id = ?").run(reminder.id);
+  });
+  database.queueTaskBatch(reminder.id, new Date(reminder.startsAt), 1);
+  const queued = database.listDeliveries({ page: 1, pageSize: 10, q: reminder.name }).deliveries[0];
+  assert.ok(queued);
+  assert.equal(database.deliverySummary().needsAttention, baseline.needsAttention);
+
+  raw.prepare("UPDATE deliveries SET attempts = 1, manual_only = 1, last_error = 'manual repair required' WHERE id = ?").run(queued.id);
+  const summary = database.deliverySummary();
+  assert.equal(summary.pending, baseline.pending + 1);
+  assert.equal(summary.retrying, baseline.retrying);
+  assert.equal(summary.needsAttention, baseline.needsAttention + 1);
+  assert.equal(summary.nextRetryAt, baseline.nextRetryAt);
+
+  const response = await overview.GET(request("/api/overview"));
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.deliveries.retrying, baseline.retrying);
+  assert.equal(payload.deliveries.needsAttention, baseline.needsAttention + 1);
+
+  assert.equal(database.retryDelivery(queued.id, now), true);
+  const retried = await overview.GET(request("/api/overview"));
+  assert.equal(retried.status, 200);
+  const retriedPayload = await retried.json();
+  assert.equal(retriedPayload.deliveries.needsAttention, baseline.needsAttention);
+  assert.equal(retriedPayload.deliveries.retrying, baseline.retrying + 1);
+
+  raw.prepare("UPDATE deliveries SET manual_only = 1 WHERE id = ?").run(queued.id);
+  assert.equal(database.cancelDelivery(queued.id, now), true);
+  assert.deepEqual(database.deliverySummary(), baseline);
+  for (const status of ["expired", "sent"]) {
+    raw.prepare("UPDATE deliveries SET status = ? WHERE id = ?").run(status, queued.id);
+    assert.deepEqual(database.deliverySummary(), baseline);
+  }
 });
 
 test("create, preview, pause, edit and archive form a complete authenticated workflow", async (testContext) => {
@@ -199,6 +359,9 @@ test("bulk status writes prevalidate the batch and roll back on storage errors",
   assert.equal((await patch(["paused"], items)).status, 400);
   assert.equal((await patch("paused", [items[0], null])).status, 400);
   assert.equal(database.getTask(first.id)?.status, "active");
+  assert.equal((await patch("paused", [items[0], { ...items[0], id: ` ${first.id} ` }])).status, 400);
+  assert.equal((await patch("paused", [{ id: "x".repeat(101), revision: 1 }])).status, 400);
+  assert.equal(database.getTask(first.id)?.status, "active");
   const raw = database.__rawDatabaseForTests();
   raw.exec("CREATE TRIGGER fail_batch BEFORE UPDATE OF status ON tasks WHEN NEW.name = 'Atomic second' BEGIN SELECT RAISE(ABORT, 'write failed'); END;");
   try {
@@ -276,6 +439,43 @@ test("browser-only security and audit reject explicit credentials even alongside
   }
   assert.equal((await security.GET(request("/api/security", "GET", undefined, false, { cookie }))).status, 200);
   assert.equal((await audit.GET(request("/api/audit", "GET", undefined, false, { cookie }))).status, 200);
+});
+
+test("security actions recheck session authorization after a stalled body is read", async () => {
+  const sessionToken = auth.createSessionToken();
+  const cookie = `rubidium_session=${sessionToken}`;
+  let releaseBody!: () => void;
+  let signalBodyRead!: () => void;
+  const bodyRead = new Promise<void>((resolve) => { signalBodyRead = resolve; });
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      signalBodyRead();
+      return new Promise<void>((resolve) => {
+        releaseBody = () => {
+          controller.enqueue(new TextEncoder().encode(JSON.stringify({ action: "token", name: "after-revocation", scope: "write", days: 0 })));
+          controller.close();
+          resolve();
+        };
+      });
+    },
+  }, { highWaterMark: 0 });
+  const init: RequestInit & { duplex: "half" } = {
+    method: "POST",
+    duplex: "half",
+    headers: { host: "localhost:3000", "content-type": "application/json", cookie },
+    body,
+  };
+  const raw = database.__rawDatabaseForTests();
+  const tokenCount = Number(raw.prepare("SELECT COUNT(*) total FROM api_tokens").get()?.total);
+  const pendingResponse = security.POST(new Request("http://localhost:3000/api/security", init));
+
+  await bodyRead;
+  auth.revokeSessionToken(sessionToken);
+  releaseBody();
+
+  const response = await pendingResponse;
+  assert.equal(response.status, 401);
+  assert.equal(Number(raw.prepare("SELECT COUNT(*) total FROM api_tokens").get()?.total), tokenCount);
 });
 
 test("browser-only data transfer rejects explicit credentials before reading the body", async () => {

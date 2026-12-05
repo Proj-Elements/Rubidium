@@ -1,0 +1,24 @@
+# CI and contributor checks
+
+CI selects the unit and browser modules that own each changed source path. Dependency manifests, lockfiles, installer inputs and CI/release workflows also run full and production `pnpm audit` checks. Public validation installs locked packages with lifecycle scripts disabled; it does not download or copy licensed HeroUI Pro artifacts.
+
+The existing `checks` status remains the aggregate candidate gate. Public checks run without licensed packages. When application, browser or container validation is selected, the licensed job is eligible for protected canonical `main` pushes and open non-draft same-repository pull requests into `main`. Every eligible run requires approval in `licensed-build`. Fork PRs, task-branch pushes and merge queues cannot run the licensed job. The aggregate reports `UNVERIFIED` for missing, rejected, skipped or failed licensed validation; public test success alone cannot certify the application. Whole-application typechecking and linting require the complete Pro package.
+
+Environment approval is the trust decision: an eligible reviewer must inspect the exact merge commit and its full executable surface, including workflow changes, install hooks, dependency changes, tests and build scripts. A same-repository branch alone does not establish trust. Approve only code and contributors authorized to access the licensed package. The job checks out `github.sha` explicitly, validates its event identity, then reads live PR state through `gh api` before dependency installation. Closure, draft conversion, retargeting, a changed head/base or a mismatched merge commit aborts the run. Later changes create another candidate and require fresh checks; an old SHA's result is not reusable. These in-repository checks prevent mistakes; they cannot protect a secret from malicious code that a reviewer has approved. Do not execute fork code through `pull_request_target` or `workflow_run`.
+
+As last inspected, `licensed-build` allows only `main` and `v*`, has self-review and administrator bypass disabled, has no environment key, and the repository-scoped `HEROUI_KEY` remains. `main` is unprotected and only its owner was found as collaborator. The pre-merge implementation is therefore not operational yet. Complete these prerequisites in order:
+
+1. Re-provision `HEROUI_KEY` directly as an environment secret from its legitimate source, verify it, then remove the repository-scoped copy. GitHub cannot return the old secret value.
+2. Provide an eligible independent reviewer with the required license/access. Retain self-review prevention and disabled administrator bypass.
+3. Add environment branch pattern `refs/pull/*/merge` only after that review boundary and secret migration exist. Keep `main` and release-tag policy `v*`. Do not allow merge-queue refs: queue-member provenance is not verified, so licensed queue jobs remain disabled.
+4. Verify a real reviewed same-repository PR candidate, then protect `main` with the required `checks` status. A manually dispatched run on another ref is not evidence for that candidate. Do not make an inoperable gate mandatory and then bypass it to merge.
+
+TODO: Finish and verify the hosted prerequisites above. Closure requires an approved exact-candidate run with successful licensed build/browser/container outcomes, an environment-only key, independent approval and an enforced main gate. Separately, licensed queue support requires verifying every member PR's same-repository provenance and review state for the exact group commit. Until then, keep queues disabled and retain the hosted-verification gap in the scorecard.
+
+Release verification runs the full and production dependency audits before licensed setup and image publication. `workflow_dispatch` can use the licensed release path only from the protected canonical `main` branch; tagged releases must first verify that the annotated tag points to a commit on `main`.
+
+Audits block on low or higher advisories in both development and production dependencies, and on registry errors. They run independently of affected unit checks; documentation-only or unrelated implementation changes do not trigger another dependency audit. A passing audit does not verify the integrity of the separately downloaded licensed payload.
+
+No licensed dependency cache or build artifact is shared with untrusted runs. The `release-candidate.yml` container job and both protected release jobs already use the `licensed-build` environment. GitHub settings must remain enforced before credential isolation can be considered resilient to workflow-file changes. Do not bypass an existing required check to merge an unverified candidate.
+
+For a focused local browser run with licensed dependencies already installed, use `pnpm exec playwright test tests/browser/workspace.spec.ts` (substitute the owning spec). Avoid `pnpm test:browser -- file`, which can select the whole browser suite with pnpm 12.

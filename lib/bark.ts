@@ -1,5 +1,6 @@
 import type { BarkSettings } from "./types";
 import { redactSecrets } from "./errors";
+import { canonicalProviderUrl } from "./endpoint-identity.mjs";
 
 /**
  * Bark reports failures in two flavours:
@@ -11,7 +12,7 @@ import { redactSecrets } from "./errors";
 export type DeliveryFailureKind = "permanent" | "transient";
 export type BarkFailureKind = DeliveryFailureKind;
 
-const PERMANENT_HTTP_STATUSES = new Set([400, 401, 403, 404, 405, 410, 422]);
+const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429]);
 
 type DeliveryErrorOptions = { kind?: DeliveryFailureKind; status?: number; retryAt?: Date; scope?: "endpoint" | "payload" };
 
@@ -63,11 +64,7 @@ export function barkPayload(settings: BarkSettings, title: string, body: string)
 
 /** Build `<endpoint>/push` and never inherit a query string or fragment. */
 export function barkPushUrl(endpoint: string): URL {
-  const url = new URL(endpoint);
-  url.pathname = `${url.pathname.replace(/\/+$/, "")}/push`;
-  url.search = "";
-  url.hash = "";
-  return url;
+  return canonicalProviderUrl("bark", endpoint);
 }
 
 /** Read at most 16 KiB of valid UTF-8 acknowledgement text. */
@@ -117,7 +114,7 @@ export async function sendBark(
     if (!response.ok) {
       void response.body?.cancel().catch(() => undefined);
       throw new BarkDeliveryError(`Bark API 返回 HTTP ${response.status}`, {
-        kind: response.status === 413 || PERMANENT_HTTP_STATUSES.has(response.status) ? "permanent" : "transient",
+        kind: response.status < 500 && !RETRYABLE_HTTP_STATUSES.has(response.status) ? "permanent" : "transient",
         status: response.status,
         scope: [400, 413, 422].includes(response.status) ? "payload" : "endpoint",
         retryAt: [429, 503].includes(response.status) ? retryAfter(response.headers.get("retry-after")) : undefined,

@@ -16,28 +16,7 @@ import { useNavigationGuard } from "@/components/use-unsaved";
 import { useWorkspace } from "@/components/workspace-context";
 import { localeTags } from "@/lib/i18n";
 import { SCHEDULE_TIME_ZONE, type Dashboard } from "@/lib/types";
-import { clockTime, formatTime, localDateValue } from "@/lib/ui";
-
-function formatRelativeCountdown(targetIso: string, nowMs: number, locale: string): string {
-  const diffMs = Date.parse(targetIso) - nowMs;
-  if (!Number.isFinite(diffMs) || diffMs <= 60_000) return "";
-  const totalMinutes = Math.round(diffMs / 60_000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours >= 24) {
-    const days = Math.floor(hours / 24);
-    const remHours = hours % 24;
-    return locale.startsWith("zh")
-      ? `${days}天${remHours > 0 ? `${remHours}小时` : ""}`
-      : `${days}d ${remHours > 0 ? `${remHours}h` : ""}`.trim();
-  }
-  if (hours > 0) {
-    return locale.startsWith("zh")
-      ? `${hours}小时${minutes > 0 ? `${minutes}分钟` : ""}`
-      : `${hours}h ${minutes > 0 ? `${minutes}m` : ""}`.trim();
-  }
-  return locale.startsWith("zh") ? `${totalMinutes}分钟` : `${totalMinutes}m`;
-}
+import { addCalendarDays, clockTime, deliveryQueueState, formatRelativeCountdown, formatTime, localDateValue } from "@/lib/ui";
 
 export default function OverviewPage() {
   const router = useRouter();
@@ -71,8 +50,8 @@ export default function OverviewPage() {
     [nowMs, displayTimeZone],
   );
   const tomorrowDate = useMemo(
-    () => localDateValue(new Date(nowMs + 86_400_000), displayTimeZone),
-    [nowMs, displayTimeZone],
+    () => addCalendarDays(todayDate, 1),
+    [todayDate],
   );
 
   const weekdayFormatter = useMemo(
@@ -155,6 +134,7 @@ export default function OverviewPage() {
   const nextCountdown = nextTask?.nextRunAt
     ? formatRelativeCountdown(nextTask.nextRunAt, nowMs, locale)
     : "";
+  const queueState = data ? deliveryQueueState(data.deliveries) : "healthy";
 
   return (
     <div className="flex flex-col gap-6">
@@ -333,8 +313,8 @@ export default function OverviewPage() {
             <KPI className="bg-surface shadow-surface rounded-2xl p-4 sm:p-5">
               <KPI.Header>
                 <KPI.Icon
-                  className={data.deliveries.retrying > 0 ? undefined : "bg-surface-secondary text-muted"}
-                  status={data.deliveries.retrying > 0 ? "warning" : undefined}
+                  className={queueState === "healthy" ? "bg-surface-secondary text-muted" : undefined}
+                  status={queueState === "healthy" ? undefined : "warning"}
                 >
                   <Glyph name="send" size={16} />
                 </KPI.Icon>
@@ -343,9 +323,11 @@ export default function OverviewPage() {
               <KPI.Content className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                 <KPI.Value className="tabular-nums" maximumFractionDigits={0} value={data.deliveries.pending} />
                 <span className="text-muted text-xs whitespace-nowrap tabular-nums">
-                  {data.deliveries.retrying > 0
-                    ? `${t("overview.retrying")}: ${data.deliveries.retrying}`
-                    : tx("overview.activeQueueHealthy")}
+                  {queueState === "needsAttention"
+                    ? t("overview.needsAttention", { count: data.deliveries.needsAttention })
+                    : queueState === "retrying"
+                      ? `${t("overview.retrying")}: ${data.deliveries.retrying}`
+                      : tx("overview.activeQueueHealthy")}
                 </span>
               </KPI.Content>
             </KPI>
@@ -674,13 +656,6 @@ export default function OverviewPage() {
         isOpen={agendaOpen}
         selectedDate={selectedDay === "all" ? null : selectedDay}
         onClose={() => setAgendaOpen(false)}
-        onSelectTask={(taskId) => {
-          const found = taskMap.get(taskId);
-          if (found) {
-            setAgendaOpen(false);
-            openReminderDetails(found);
-          }
-        }}
       />
     </div>
   );

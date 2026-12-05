@@ -34,7 +34,6 @@ Regenerate this inventory with `pnpm licenses:notice` after dependency changes. 
 | @internationalized/date | 3.12.4 | Apache-2.0 |
 | @internationalized/number | 3.6.9 | Apache-2.0 |
 | @internationalized/string | 3.2.10 | Apache-2.0 |
-| @isaacs/fs-minipass | 4.0.1 | ISC |
 | @mapbox/jsonlint-lines-primitives | 2.0.3 | MIT |
 | @mapbox/point-geometry | 1.1.0 | ISC |
 | @mapbox/tiny-sdf | 2.3.0 | BSD-2-Clause |
@@ -146,7 +145,6 @@ Regenerate this inventory with `pnpm licenses:notice` after dependency changes. 
 | character-entities-html4 | 2.1.0 | MIT |
 | character-entities-legacy | 3.0.0 | MIT |
 | character-reference-invalid | 2.0.1 | MIT |
-| chownr | 3.0.0 | BlueOak-1.0.0 |
 | client-only | 0.0.1 | MIT |
 | clsx | 2.1.1 | MIT |
 | comma-separated-tokens | 2.0.3 | MIT |
@@ -157,7 +155,7 @@ Regenerate this inventory with `pnpm licenses:notice` after dependency changes. 
 | cookie-signature | 1.2.2 | MIT |
 | cors | 2.8.6 | MIT |
 | croner | 10.0.1 | MIT |
-| cross-spawn | 7.0.6 | MIT |
+| cross-spawn | 7.1.1 | MIT |
 | csstype | 3.2.3 | MIT |
 | d3-array | 3.2.5 | ISC |
 | d3-color | 3.1.1 | ISC |
@@ -317,8 +315,6 @@ Regenerate this inventory with `pnpm licenses:notice` after dependency changes. 
 | mime-db | 1.54.0 | MIT |
 | mime-types | 3.0.2 | MIT |
 | minimist | 1.2.8 | MIT |
-| minipass | 7.1.3 | BlueOak-1.0.0 |
-| minizlib | 3.1.0 | MIT |
 | motion | 14.14.0 | MIT |
 | motion-dom | 14.14.0 | MIT |
 | motion-utils | 14.7.0 | MIT |
@@ -425,7 +421,7 @@ Regenerate this inventory with `pnpm licenses:notice` after dependency changes. 
 | tailwind-merge | 3.7.0 | MIT |
 | tailwind-variants | 3.3.1 | MIT |
 | tailwindcss | 4.3.3 | MIT |
-| tar | 7.5.21 | BlueOak-1.0.0 |
+| tar | 8.0.2 | BlueOak-1.0.0 |
 | tiny-invariant | 1.3.3 | MIT |
 | tinyqueue | 3.0.0 | ISC |
 | toidentifier | 1.0.1 | MIT |
@@ -453,7 +449,6 @@ Regenerate this inventory with `pnpm licenses:notice` after dependency changes. 
 | which | 2.0.2 | ISC |
 | wrappy | 1.0.2 | ISC |
 | wsl-utils | 0.3.1 | MIT |
-| yallist | 5.0.0 | BlueOak-1.0.0 |
 | yaml | 2.9.0 | ISC |
 | yocto-queue | 1.2.2 | MIT |
 | zod | 4.6.7 | MIT |

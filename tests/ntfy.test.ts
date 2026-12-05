@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BarkDeliveryError, DeliveryError } from "../lib/bark";
+import { channelFields, ntfyBearerTokenSchema } from "../lib/contracts";
 import { sendNotification } from "../lib/notification";
 import { ntfyPublishUrl, sendNtfy } from "../lib/ntfy";
 import { DEFAULT_SETTINGS, type ChannelDeliverySettings } from "../lib/types";
@@ -14,6 +15,18 @@ const ntfy: ChannelDeliverySettings = {
 };
 
 const acknowledgement = () => Response.json({ id: "test-message-id", event: "message", topic: ntfy.topic });
+
+test("Ntfy credential validation matches Bearer token header syntax", () => {
+  const channel = { name: "Ntfy token", type: "ntfy" as const, endpoint: "https://ntfy.example", topic: ntfy.topic };
+  assert.equal(channelFields.safeParse({ ...channel, credential: "tk_valid-Token.v1_~+/==" }).success, true);
+  for (const credential of ["tk_通知", "tk_\u0100", "token with spaces", "=leading-padding", "a".repeat(513)]) {
+    assert.equal(channelFields.safeParse({ ...channel, credential }).success, false, credential);
+  }
+  for (const credential of [" token", "token ", "token\n", "\ttoken", "token\r\n"]) {
+    assert.equal(ntfyBearerTokenSchema.safeParse(credential).success, false);
+  }
+  assert.equal(channelFields.safeParse({ ...channel, credential: "" }).success, true);
+});
 
 test("Ntfy posts UTF-8 messages to the configured topic without following redirects", async () => {
   let request: { url: string; headers: Headers; body: string; redirect: RequestRedirect | undefined } | undefined;
@@ -62,6 +75,18 @@ test("Ntfy network errors redact credentials and timeouts remain retryable", asy
     error.name = "AbortError";
     throw error;
   }), (error: unknown) => error instanceof DeliveryError && error.kind === "transient" && /超时/.test(error.message));
+});
+
+test("invalid persisted Ntfy Bearer credentials are permanent before request serialization", async () => {
+  let requests = 0;
+  for (const deviceKey of ["tk_通知", "token\n", "token\r\n", "token with spaces", "=padding", " padded ", "a".repeat(513)]) {
+    await assert.rejects(sendNtfy({ ...ntfy, deviceKey }, "Title", "Body", async (_url, init) => {
+      requests += 1;
+      new Headers(init?.headers);
+      return acknowledgement();
+    }), (error: unknown) => error instanceof DeliveryError && error.kind === "permanent" && error.scope === "endpoint");
+  }
+  assert.equal(requests, 0);
 });
 
 test("Ntfy requires a message acknowledgement for the requested topic", async () => {

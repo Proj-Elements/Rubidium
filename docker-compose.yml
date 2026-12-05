@@ -14,11 +14,11 @@ services:
       RUBIDIUM_ALLOW_SETUP: ${RUBIDIUM_ALLOW_SETUP:-}
       RUBIDIUM_SESSION_SECRET: ${RUBIDIUM_SESSION_SECRET:-}
       TZ: Asia/Shanghai
-      RUBIDIUM_DATA_DIR: ${RUBIDIUM_DATA_DIR:-/app/data}
+      RUBIDIUM_DATA_DIR: /app/data
       RUBIDIUM_TRUST_PROXY: ${RUBIDIUM_TRUST_PROXY:-}
       RUBIDIUM_COOKIE_SECURE: ${RUBIDIUM_COOKIE_SECURE:-}
     volumes:
-      - rubidium-v2-data:/app/data
+      - ${RUBIDIUM_DATA_SOURCE:-rubidium-v2-data}:/app/data
     restart: unless-stopped
     init: true
     stop_grace_period: 30s

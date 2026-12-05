@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 
 const script = resolve("scripts/verify-standalone.mjs");
@@ -28,5 +28,25 @@ test("standalone verification rejects databases, WAL, keys and environment files
     const result = check([file]);
     assert.equal(result.status, 1, file);
     assert.match(result.stderr, /Runtime data must not be included/);
+  }
+});
+
+test("runner-packaged data commands load all runtime helper dependencies", () => {
+  const directory = mkdtempSync(join(tmpdir(), "rubidium-runner-commands-"));
+  try {
+    const runner = readFileSync("Dockerfile", "utf8").split("FROM base AS runner")[1];
+    assert.ok(runner);
+    const copies = runner.matchAll(/^COPY --from=builder --chown=nextjs:nodejs \/app\/((?:lib|scripts)\/\S+\.mjs) (\.\/(?:lib|scripts)\/\S+\.mjs)$/gm);
+    for (const [, source, destination] of copies) {
+      const target = join(directory, destination);
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(source, target);
+    }
+    const result = spawnSync(process.execPath, ["--input-type=module", "--eval", "await import('./scripts/data-tools.mjs'); await import('./scripts/password-reset.mjs');"], {
+      cwd: directory, encoding: "utf8", timeout: 10_000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 });

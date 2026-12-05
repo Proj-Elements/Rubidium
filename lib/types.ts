@@ -69,7 +69,7 @@ export interface Dashboard {
   tasks: Task[];
   upcoming: Array<{ taskId: string; occurrenceAt: string }>;
   upcomingDays: Array<{ date: string; total: number; hidden: number }>;
-  deliveries: { pending: number; retrying: number; nextRetryAt: string | null };
+  deliveries: { pending: number; retrying: number; needsAttention: number; nextRetryAt: string | null };
   stats: { active: number; paused: number; todaySent: number; totalSent: number };
   activity: Array<{ date: string; sent: number }>;
   recent: Delivery[];

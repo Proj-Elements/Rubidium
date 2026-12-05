@@ -61,9 +61,10 @@ export const PATCH = apiRoute(async (request: Request) => {
   if ((status !== "active" && status !== "paused" && status !== "archived") || !Array.isArray(body.items) || !body.items.length || body.items.length > 50) return jsonError("无效的批量操作", 400);
   const items = body.items.map((value: unknown) => {
     const item = jsonObjectBody(value);
-    if (typeof item.id !== "string" || !item.id.trim()) throw new DomainError("任务 ID 无效");
-    return { id: item.id, revision: expectedRevision(item.revision) };
+    if (typeof item.id !== "string" || !item.id.trim() || item.id.length > 100) throw new DomainError("任务 ID 无效");
+    return { id: item.id.trim(), revision: expectedRevision(item.revision) };
   });
+  if (new Set(items.map(({ id }) => id)).size !== items.length) return jsonError("批量操作不能包含重复任务", 400);
   const now = new Date();
   const results = transaction(() => items.map(({ id, revision }) => {
     try {

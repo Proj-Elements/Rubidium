@@ -20,12 +20,29 @@ type UnsavedContextValue = {
 };
 
 const UnsavedContext = createContext<UnsavedContextValue | null>(null);
+const HISTORY_ENTRY_INDEX = "__rubidiumUnsavedHistoryIndex";
+
+function historyEntryIndex(value: unknown): number | null {
+  if (!value || typeof value !== "object") return null;
+  const index = (value as Record<string, unknown>)[HISTORY_ENTRY_INDEX];
+  return Number.isSafeInteger(index) ? Number(index) : null;
+}
+
+function withHistoryEntryIndex(value: unknown, index: number): Record<string, unknown> {
+  return {
+    ...(value && typeof value === "object" && !Array.isArray(value) ? value : {}),
+    [HISTORY_ENTRY_INDEX]: index,
+  };
+}
 
 export function UnsavedProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslations();
   const dirtySources = useRef(new Set<string>());
   const [isDirty, setIsDirty] = useState(false);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const currentHistoryIndex = useRef<number | null>(null);
+  const restoringHistory = useRef<{ from: number; to: number } | null>(null);
+  const allowedHistoryTarget = useRef<number | null>(null);
 
   const setSourceDirty = useCallback((sourceId: string, dirty: boolean) => {
     if (dirty) {
@@ -45,6 +62,71 @@ export function UnsavedProvider({ children }: { children: ReactNode }) {
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [isDirty]);
+
+  useEffect(() => {
+    const currentState = window.history.state;
+    currentHistoryIndex.current = historyEntryIndex(currentState) ?? 0;
+    window.history.replaceState(
+      withHistoryEntryIndex(currentState, currentHistoryIndex.current),
+      "",
+      window.location.href,
+    );
+
+    const nativePushState = window.history.pushState;
+    const nativeReplaceState = window.history.replaceState;
+    window.history.pushState = function (data, unused, url) {
+      const current = historyEntryIndex(window.history.state) ?? currentHistoryIndex.current ?? 0;
+      const next = current + 1;
+      const result = nativePushState.call(this, withHistoryEntryIndex(data, next), unused, url);
+      currentHistoryIndex.current = next;
+      return result;
+    };
+    window.history.replaceState = function (data, unused, url) {
+      const current = historyEntryIndex(window.history.state) ?? currentHistoryIndex.current ?? 0;
+      const result = nativeReplaceState.call(this, withHistoryEntryIndex(data, current), unused, url);
+      currentHistoryIndex.current = current;
+      return result;
+    };
+
+    const onPopState = (event: PopStateEvent) => {
+      const target = historyEntryIndex(event.state);
+      if (target !== null && target === allowedHistoryTarget.current) {
+        allowedHistoryTarget.current = null;
+        currentHistoryIndex.current = target;
+        return;
+      }
+      const restoration = restoringHistory.current;
+      if (restoration) {
+        event.stopImmediatePropagation();
+        if (target === restoration.from) {
+          restoringHistory.current = null;
+          currentHistoryIndex.current = restoration.from;
+          setPendingAction(() => () => {
+            allowedHistoryTarget.current = restoration.to;
+            window.history.go(restoration.to - restoration.from);
+          });
+          return;
+        }
+        restoringHistory.current = null;
+      }
+
+      const current = currentHistoryIndex.current;
+      if (dirtySources.current.size > 0 && current !== null && target !== null && target !== current) {
+        event.stopImmediatePropagation();
+        restoringHistory.current = { from: current, to: target };
+        window.history.go(current - target);
+        return;
+      }
+      if (target !== null) currentHistoryIndex.current = target;
+    };
+    window.addEventListener("popstate", onPopState, true);
+
+    return () => {
+      window.removeEventListener("popstate", onPopState, true);
+      window.history.pushState = nativePushState;
+      window.history.replaceState = nativeReplaceState;
+    };
+  }, []);
 
   const guardNavigation = useCallback((action: () => void) => {
     if (dirtySources.current.size === 0) {
@@ -85,8 +167,6 @@ export function UnsavedProvider({ children }: { children: ReactNode }) {
                 variant="danger"
                 onPress={() => {
                   const next = pendingAction;
-                  dirtySources.current.clear();
-                  setIsDirty(false);
                   setPendingAction(null);
                   next?.();
                 }}

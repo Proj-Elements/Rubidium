@@ -69,7 +69,7 @@ test("first-run setup validates password, timezone picker, and disabled state", 
         upcomingDays: [],
         forecastTruncated: false,
         activity: [],
-        deliveries: { pending: 0, retrying: 0 },
+        deliveries: { pending: 0, retrying: 0, needsAttention: 0, nextRetryAt: null },
         recent: [],
         stats: { total: 0, active: 0, paused: 0, totalSent: 0, todaySent: 0 },
         defaultChannel: {
@@ -300,6 +300,8 @@ test("settings tabs support channels, preferences unsaved guard, security, and e
 
   // Data & Audit tab + Export
   await page.getByRole("tab", { name: "备份与审计" }).click();
+  await expect(guardDialog).toBeVisible();
+  await guardDialog.getByRole("button", { name: "离开页面" }).click();
   await expect(page.getByRole("heading", { name: "操作审计" })).toBeVisible();
   await page.getByRole("button", { name: "导出数据" }).click();
   const exportDialog = page.getByRole("dialog", { name: "导出加密数据" });

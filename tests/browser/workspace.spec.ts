@@ -50,6 +50,34 @@ test("production HTML uses a fresh nonce for its inline scripts", async ({ page 
   await expect(page.getByRole("heading", { name: /所有提醒/ })).toBeVisible();
 });
 
+test("long reminder URLs wrap inside the mobile details drawer", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  const name = `Long URL ${test.info().project.name}`;
+  const description = `Reference: https://example.test/${"segment-".repeat(180)}`;
+  const created = await page.request.post("/api/tasks", {
+    data: {
+      name,
+      description,
+      startsAt: "2035-04-01T09:00:00+08:00",
+      preset: "once",
+      cron: "0 9 * * *",
+      repeatCount: 1,
+      endDate: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+
+  await page.goto("/tasks");
+  await page.getByRole("button", { name, exact: true }).click();
+  const details = page.getByRole("dialog", { name, exact: true });
+  await expect(details).toBeVisible();
+  const descriptionBlock = details.getByText(description, { exact: true });
+  await expect(descriptionBlock).toBeVisible();
+  expect(await descriptionBlock.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await details.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
+
 test("mobile overview prioritizes next reminder and unsaved settings protect navigation", async ({
   page,
 }) => {
@@ -129,4 +157,64 @@ test("archived reminders can be selected and permanently deleted in bulk", async
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "永久删除", exact: true }).click();
   await expect(page.getByRole("heading", { name: "没有匹配的提醒" })).toBeVisible();
+});
+
+test("bulk task status reports stale rows and preserves failed selections", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+
+  const names = ["Bulk stale row succeeds", "Bulk current row conflicts"];
+  const created = [];
+  for (const name of names) {
+    const response = await page.request.post("/api/tasks", {
+      data: {
+        name,
+        startsAt: "2035-04-01T09:00:00+08:00",
+        preset: "once",
+        cron: "0 9 * * *",
+        repeatCount: 1,
+        endDate: null,
+      },
+    });
+    expect(response.status()).toBe(201);
+    created.push((await response.json()).task);
+  }
+
+  await page.goto("/tasks");
+  const grid = page.getByRole("grid", { name: "提醒列表" });
+  for (const name of names) {
+    const row = grid.getByRole("row").filter({ hasText: name });
+    await expect(row).toBeVisible();
+    await row.locator("label").first().click();
+  }
+
+  const staleTask = created[1];
+  const concurrentUpdate = await page.request.patch(`/api/tasks/${staleTask.id}`, {
+    data: { status: "paused", revision: staleTask.revision },
+  });
+  expect(concurrentUpdate.status()).toBe(200);
+
+  await page.getByRole("button", { name: "暂停提醒", exact: true }).last().click();
+  await expect(page.getByText("已更新 1 条，1 条未能更改。请检查仍选中的项目。", { exact: true })).toBeVisible();
+
+  const listing = await page.request.get("/api/tasks?page=1&pageSize=50").then((response) => response.json());
+  for (const name of names) expect(listing.tasks.find((task: { name: string }) => task.name === name).status).toBe("paused");
+  await expect(page.getByRole("button", { name: "恢复提醒", exact: true })).toBeVisible();
+  await expect(page.getByRole("toolbar", { name: "批量操作" }).getByText("1", { exact: true })).toBeVisible();
+});
+
+test("overview flags manual-only deliveries instead of calling the queue healthy", async ({ page }) => {
+  await page.route("**/api/overview", async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.deliveries.pending = 1;
+    payload.deliveries.retrying = 0;
+    payload.deliveries.needsAttention = 1;
+    await route.fulfill({ response, json: payload });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  await expect(page.getByText("需处理：1 条", { exact: true })).toBeVisible();
+  await expect(page.getByText("投递队列正常", { exact: true })).toHaveCount(0);
 });
