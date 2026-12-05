@@ -79,6 +79,8 @@ No key was retrieved, copied, logged or deleted; an empty environment cannot sub
 
 The historical [v2.0.0 release run](https://github.com/Proj-Elements/Rubidium/actions/runs/47302904305) succeeded for `7915ca2d`, not this candidate. It provides no hosted verification of the fixes.
 
+Publishing the review branch was attempted with `git push origin HEAD:refs/heads/codex/rubidium-quality-audit-fixes` after committing the report. It failed with `SSL_ERROR_SYSCALL` connecting to `github.com:443`; accompanying gh API requests returned `EOF`. The report and fixes are committed locally. Remote publication, a PR and hosted candidate validation are not claimed.
+
 ## Final validation evidence
 
 | Check | Result and scope |
