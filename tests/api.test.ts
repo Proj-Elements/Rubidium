@@ -413,6 +413,43 @@ test("browser-only security and audit reject explicit credentials even alongside
   assert.equal((await audit.GET(request("/api/audit", "GET", undefined, false, { cookie }))).status, 200);
 });
 
+test("security actions recheck session authorization after a stalled body is read", async () => {
+  const sessionToken = auth.createSessionToken();
+  const cookie = `rubidium_session=${sessionToken}`;
+  let releaseBody!: () => void;
+  let signalBodyRead!: () => void;
+  const bodyRead = new Promise<void>((resolve) => { signalBodyRead = resolve; });
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      signalBodyRead();
+      return new Promise<void>((resolve) => {
+        releaseBody = () => {
+          controller.enqueue(new TextEncoder().encode(JSON.stringify({ action: "token", name: "after-revocation", scope: "write", days: 0 })));
+          controller.close();
+          resolve();
+        };
+      });
+    },
+  }, { highWaterMark: 0 });
+  const init: RequestInit & { duplex: "half" } = {
+    method: "POST",
+    duplex: "half",
+    headers: { host: "localhost:3000", "content-type": "application/json", cookie },
+    body,
+  };
+  const raw = database.__rawDatabaseForTests();
+  const tokenCount = Number(raw.prepare("SELECT COUNT(*) total FROM api_tokens").get()?.total);
+  const pendingResponse = security.POST(new Request("http://localhost:3000/api/security", init));
+
+  await bodyRead;
+  auth.revokeSessionToken(sessionToken);
+  releaseBody();
+
+  const response = await pendingResponse;
+  assert.equal(response.status, 401);
+  assert.equal(Number(raw.prepare("SELECT COUNT(*) total FROM api_tokens").get()?.total), tokenCount);
+});
+
 test("browser-only data transfer rejects explicit credentials before reading the body", async () => {
   const cookie = `rubidium_session=${auth.createSessionToken()}`;
   const reader = auth.createApiToken("Transfer boundary reader", "read", 1);
