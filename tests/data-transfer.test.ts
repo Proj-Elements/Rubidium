@@ -114,7 +114,6 @@ test("v2 exports import across index-only changes", () => {
 });
 
 test("repeated imports keep task, channel and settings revisions above stale branches", async () => {
-  const passphrase = "revision-branch-export-password-2035";
   const baselinePath = join(directory, "revision-baseline.sqlite");
   const restoredPath = join(directory, "revision-restored.sqlite");
   const now = new Date("2030-01-01T00:00:00Z");
@@ -153,6 +152,58 @@ test("repeated imports keep task, channel and settings revisions above stale bra
     const baselineAgain = database.getTask(task.id)!;
     assert.ok(baselineAgain.revision > staleTask.revision);
     assert.throws(() => database.updateTask(task.id, { ...input, name: "Stale branch" }, now, staleTask.revision), { status: 409 });
+  } finally {
+    transfer.importDatabaseSnapshot(snapshotPath);
+  }
+});
+
+test("imports invalidate stale revisions when tasks and channels disappear and return", async () => {
+  const path = join(directory, "revision-reappearing.sqlite");
+  const now = new Date("2030-01-01T00:00:00Z");
+  const input = { name: "Reappearing task", startsAt: "2035-01-01T09:00:00Z", preset: "once" as const, cron: "0 9 * * *", repeatCount: 1, timeZone: "UTC" };
+  const task = database.createTask(input, now);
+  const channel = database.saveChannel({ name: "Reappearing channel", type: "ntfy", endpoint: "https://reappearing.ntfy.example", topic: "reappearing", credential: "" });
+  await backup(core.connection(), path);
+  try {
+    transfer.importDatabaseSnapshot(path);
+    const staleTask = database.getTask(task.id)!;
+    const staleChannel = database.listChannels().find(({ id }) => id === channel.id)!;
+    transfer.importDatabaseSnapshot(snapshotPath);
+    assert.equal(database.getTask(task.id), null);
+    assert.equal(database.listChannels().some(({ id }) => id === channel.id), false);
+    transfer.importDatabaseSnapshot(path);
+    assert.ok(database.getTask(task.id)!.revision > staleTask.revision);
+    assert.ok(database.listChannels().find(({ id }) => id === channel.id)!.revision > staleChannel.revision);
+    assert.throws(() => database.updateTask(task.id, { ...input, name: "Stale write" }, now, staleTask.revision), { status: 409 });
+    assert.throws(() => database.saveChannel({ ...staleChannel, name: "Stale write" }), { status: 409 });
+  } finally {
+    transfer.importDatabaseSnapshot(snapshotPath);
+  }
+});
+
+test("import revisions exceed both databases and reject unsafe increments before replacing data", () => {
+  const path = editedSnapshot("higher-import-revisions", (snapshot) => {
+    snapshot.exec("UPDATE tasks SET revision = 1000; UPDATE devices SET revision = 2000; UPDATE settings SET value = '3000' WHERE key = 'revision'");
+  });
+  const unsafe = editedSnapshot("exhausted-import-revisions", (snapshot) => {
+    snapshot.prepare("UPDATE tasks SET revision = ?").run(Number.MAX_SAFE_INTEGER);
+  });
+  try {
+    transfer.importDatabaseSnapshot(path);
+    for (const task of database.listTasks()) assert.ok(task.revision > 3000);
+    for (const channel of database.listChannels()) assert.ok(channel.revision > 3000);
+    assert.ok(database.settingsRevision() > 3000);
+    const priorTasks = database.listTasks();
+    const priorChannels = database.listChannels();
+    const priorSettings = database.readSettingsState();
+    assert.throws(() => transfer.importDatabaseSnapshot(unsafe), { status: 409 });
+    assert.deepEqual(database.listTasks(), priorTasks);
+    assert.deepEqual(database.listChannels(), priorChannels);
+    assert.deepEqual(database.readSettingsState(), priorSettings);
+    transfer.importDatabaseSnapshot(snapshotPath);
+    for (const task of database.listTasks()) assert.ok(task.revision > priorSettings.revision);
+    for (const channel of database.listChannels()) assert.ok(channel.revision > priorSettings.revision);
+    assert.ok(database.settingsRevision() > priorSettings.revision);
   } finally {
     transfer.importDatabaseSnapshot(snapshotPath);
   }
