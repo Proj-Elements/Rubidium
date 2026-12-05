@@ -24,6 +24,13 @@ test("archived status labels remain distinct from the archive success message", 
   }
 });
 
+test("a selected future-day summary does not describe its items as today's", () => {
+  assert.equal(
+    translate("en", "overview.dayTotal", { count: 7, hidden: 1 }),
+    "7 items on this day; 1 more are hidden.",
+  );
+});
+
 test("locale preference prioritizes saved choices, trusted country, then accepted languages", () => {
   assert.equal(inferLocaleFromRequest({ savedLocale: "zh-TW", ipCountry: "CN", trustProxy: true }), "zh-TW");
   assert.equal(inferLocaleFromRequest({ ipCountry: "CN", trustProxy: true, acceptLanguage: "en-US" }), "zh-CN");

@@ -103,7 +103,7 @@
   "overview.tomorrow": "Tomorrow",
   "overview.totalForDay": "{count} items",
   "overview.forecastTruncated": "There are many scheduled reminders; only part of the forecast is shown.",
-  "overview.dayTotal": "{count} items today; {hidden} more are hidden.",
+  "overview.dayTotal": "{count} items on this day; {hidden} more are hidden.",
   "overview.sevenDayTotal": "{count} items in seven days; {hidden} more are hidden.",
   "overview.viewFullSchedule": "View full schedule",
   "overview.noSchedule": "No scheduled reminders",
