@@ -124,10 +124,6 @@ export function errorMessage(error: unknown, locale?: Locale): string {
   if (!(error instanceof Error)) return translate(locale ?? "zh-CN", "common.operationFailed");
   const localized = error instanceof ApiError ? error.localized : undefined;
   if (locale && localized) return translate(locale, localized.key, localized.values);
-  if (locale && error instanceof ApiError && error.status === 409
-    && error.message === "记录已送达、正在发送或已过期，无法重试") {
-    return translate(locale, "delivery.retryUnavailable");
-  }
   if (!locale || locale === "zh-CN") return error.message;
   if (/\p{Script=Han}/u.test(error.message)) return translate(locale, "common.operationFailed");
   return error.message;

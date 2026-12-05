@@ -239,16 +239,36 @@ test("API error keys and interpolation values are localized without inspecting s
   await assert.rejects(api("/api/session"), (error: unknown) => error instanceof ApiError && !error.localized);
 });
 
-test("a delivery retry conflict keeps its actionable explanation in each locale", async (context) => {
+test("a delivery retry conflict localizes by error key even when server prose changes", async (context) => {
+  const fetcher = context.mock.method(globalThis, "fetch");
+  for (const message of ["记录已送达、正在发送或已过期，无法重试", "投递当前不可重试", "Retry rejected after a state change", undefined]) {
+    fetcher.mock.mockImplementation(async () => Response.json({
+      ...(message === undefined ? {} : { error: message }), errorKey: "delivery.retryUnavailable",
+    }, { status: 409 }));
+
+    await assert.rejects(api("/api/deliveries/delivery-1/retry", { method: "POST" }), (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.localized?.key, "delivery.retryUnavailable");
+      assert.equal(errorMessage(error, "en"), "This delivery has already been sent, is in progress, or has expired and cannot be retried.");
+      assert.equal(errorMessage(error, "zh-TW"), "此投遞已送達、正在傳送或已過期，無法重試。");
+      assert.equal(errorMessage(error, "zh-CN"), "该投递已送达、正在发送或已过期，无法重试。");
+      return true;
+    });
+  }
+});
+
+test("retry prose alone cannot select a localized API error", async (context) => {
   context.mock.method(globalThis, "fetch", async () => Response.json({
     error: "记录已送达、正在发送或已过期，无法重试",
   }, { status: 409 }));
 
   await assert.rejects(api("/api/deliveries/delivery-1/retry", { method: "POST" }), (error: unknown) => {
     assert.ok(error instanceof ApiError);
-    assert.match(errorMessage(error, "en"), /already been sent, is in progress, or has expired/);
-    assert.match(errorMessage(error, "zh-TW"), /已送達、正在傳送或已過期/);
-    assert.match(errorMessage(error, "zh-CN"), /已送达、正在发送或已过期/);
+    assert.equal(error.status, 409);
+    assert.equal(error.localized, undefined);
+    assert.equal(errorMessage(error, "en"), translate("en", "common.operationFailed"));
+    assert.equal(errorMessage(error, "zh-TW"), translate("zh-TW", "common.operationFailed"));
     return true;
   });
 });

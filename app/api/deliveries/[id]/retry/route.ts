@@ -13,5 +13,7 @@ export const POST = apiRoute(async (request: Request, context: { params: Promise
   const { id } = await context.params;
   const result = retryDeliveryResult(id);
   if (result === "queued") return NextResponse.json({ queued: true });
-  return result === "missing" ? jsonError("投递记录不存在", 404) : jsonError("记录已送达、正在发送或已过期，无法重试", 409);
+  return result === "missing"
+    ? jsonError("投递记录不存在", 404)
+    : jsonError("记录已送达、正在发送或已过期，无法重试", 409, { key: "delivery.retryUnavailable" });
 });
