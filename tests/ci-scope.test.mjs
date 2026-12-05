@@ -2,15 +2,35 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveDiffBase, selectBrowserTests, selectChecks } from "../scripts/ci-scope.mjs";
 
-test("missing push baselines fall back to the current main merge base", () => {
+test("missing push baselines fail closed rather than selecting an empty diff", () => {
   const git = (...args) => {
-    if (args[0] === "merge-base") return `${args[1]}..${args[2]}`;
-    const revision = args[2].replace(/\^\{commit\}$/, "");
-    if (!new Set(["origin/main", "head"]).has(revision)) throw new Error(`unknown revision ${revision}`);
-    return revision;
+    if (args[0] === "rev-parse" && args[2] === "head^{commit}") return "head";
+    throw new Error("revision unavailable");
   };
-  assert.equal(resolveDiffBase("removed-sha", "head", "push", git), "origin/main..head");
-  assert.throws(() => resolveDiffBase("removed-sha", "head", "pull_request", git), /baseline removed-sha is unavailable/);
+  for (const event of ["push", "pull_request", "merge_group"]) {
+    assert.throws(() => resolveDiffBase("removed-sha", "head", event, git), /Diff baseline removed-sha is unavailable/);
+  }
+});
+
+test("initial pushes require a distinct resolved main ancestor", () => {
+  const git = (...args) => {
+    if (args[0] === "rev-parse") {
+      const revision = args[2].replace(/\^\{commit\}$/, "");
+      if (new Set(["origin/main", "head"]).has(revision)) return revision;
+    }
+    if (args[0] === "merge-base") return "ancestor";
+    throw new Error("revision unavailable");
+  };
+  assert.equal(resolveDiffBase("0".repeat(40), "head", "push", git), "ancestor");
+  assert.throws(() => resolveDiffBase("0".repeat(40), "head", "push", (...args) => {
+    if (args[0] === "rev-parse" && args[2] === "head^{commit}") return "head";
+    throw new Error("no main baseline");
+  }), /Diff baseline origin\/main is unavailable/);
+  assert.throws(() => resolveDiffBase("0".repeat(40), "head", "push", (...args) => {
+    if (args[0] === "rev-parse") return args[2];
+    if (args[0] === "merge-base") return "head";
+    throw new Error("unexpected command");
+  }), /no distinct trusted baseline/);
 });
 
 test("database changes verify backups and new server modules receive owning checks", () => {

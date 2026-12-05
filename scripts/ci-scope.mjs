@@ -113,12 +113,11 @@ export function resolveDiffBase(baseInput, head, event, git) {
     catch { return false; }
   };
   if (!resolves(base)) {
-    if (event !== "push") throw new Error(`Diff baseline ${base} is unavailable`);
-    base = "origin/main";
-    useMergeBase = true;
-    if (!resolves(base)) throw new Error("Push baseline is unavailable and origin/main cannot be resolved");
+    throw new Error(`Diff baseline ${base} is unavailable`);
   }
-  return useMergeBase ? git("merge-base", base, head) : base;
+  const diffBase = useMergeBase ? git("merge-base", base, head) : base;
+  if (initialPush && diffBase === head) throw new Error("Initial push has no distinct trusted baseline; refusing an empty check selection");
+  return diffBase;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
