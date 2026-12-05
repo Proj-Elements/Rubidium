@@ -11,7 +11,7 @@ import { redactSecrets } from "./errors";
 export type DeliveryFailureKind = "permanent" | "transient";
 export type BarkFailureKind = DeliveryFailureKind;
 
-const PERMANENT_HTTP_STATUSES = new Set([400, 401, 403, 404, 405, 410, 422]);
+const RETRYABLE_HTTP_STATUSES = new Set([408, 425, 429]);
 
 type DeliveryErrorOptions = { kind?: DeliveryFailureKind; status?: number; retryAt?: Date; scope?: "endpoint" | "payload" };
 
@@ -117,7 +117,7 @@ export async function sendBark(
     if (!response.ok) {
       void response.body?.cancel().catch(() => undefined);
       throw new BarkDeliveryError(`Bark API 返回 HTTP ${response.status}`, {
-        kind: response.status === 413 || PERMANENT_HTTP_STATUSES.has(response.status) ? "permanent" : "transient",
+        kind: response.status < 500 && !RETRYABLE_HTTP_STATUSES.has(response.status) ? "permanent" : "transient",
         status: response.status,
         scope: [400, 413, 422].includes(response.status) ? "payload" : "endpoint",
         retryAt: [429, 503].includes(response.status) ? retryAfter(response.headers.get("retry-after")) : undefined,

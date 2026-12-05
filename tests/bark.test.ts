@@ -100,6 +100,18 @@ test("numeric-string codes are accepted and 4xx/5xx are classified", async () =>
   );
 });
 
+test("deterministic Bark protocol rejections do not retry or follow redirects", async () => {
+  for (const status of [308, 415]) {
+    let requests = 0;
+    await assert.rejects(sendBark({ ...DEFAULT_SETTINGS, endpoint: "https://example.test", deviceKey: "key" }, "T", "B", async (_url, init) => {
+      requests += 1;
+      assert.equal(init?.redirect, "manual");
+      return new Response(null, { status, headers: { location: "https://destination.test/push" } });
+    }), (error: unknown) => error instanceof BarkDeliveryError && error.status === status && error.kind === "permanent");
+    assert.equal(requests, 1);
+  }
+});
+
 test("redirect responses are reported without following or leaking the device key", async () => {
   let requested = "";
   const settings = { ...DEFAULT_SETTINGS, endpoint: "http://example.test", deviceKey: "private-device-key" };
