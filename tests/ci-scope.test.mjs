@@ -116,6 +116,16 @@ test("MCP route changes select MCP protocol and permission tests", () => {
   assert.ok(selectChecks(["app/api/mcp/route.ts"]).tests.includes("tests/mcp.test.ts"));
 });
 
+test("login budgets, delivery errors and encrypted backup helpers retain owning coverage", () => {
+  for (const file of ["lib/auth.ts", "lib/db/login-throttle.ts", "app/api/session/route.ts", "app/api/security/route.ts"]) {
+    assert.ok(selectChecks([file]).tests.includes("tests/login-throttle.test.ts"), file);
+  }
+  for (const file of ["lib/ui.ts", "lib/http.ts", "lib/db/deliveries.ts", "app/api/deliveries/[id]/retry/route.ts"]) {
+    assert.ok(selectChecks([file]).tests.includes("tests/delivery-errors.test.ts"), file);
+  }
+  assert.deepEqual(selectChecks(["tests/encrypted-backup-cases.mjs"]).tests, ["tests/data-tools.test.mjs"]);
+});
+
 test("logger and redaction changes run the structured logging regressions", () => {
   for (const file of ["lib/logging.ts", "lib/errors.ts"]) assert.ok(selectChecks([file]).tests.includes("tests/logging.test.ts"));
 });

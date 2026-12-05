@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const rules = [
   [/^lib\/auth\.ts$|^app\/api\/session\//, ["auth", "api", "mcp"]],
+  [/^lib\/(?:auth|db\/login-throttle)\.ts$|^app\/api\/(?:session|security)\//, ["login-throttle"]],
   [/^app\/api\/session\//, ["setup"]],
   [/^lib\/(?:auth|db\/security)\.ts$/, ["setup", "password-reset"]],
   [/^lib\/password-override\.(?:mjs|d\.mts)$/, ["auth", "setup", "password-reset"]],
@@ -30,6 +31,7 @@ const rules = [
   [/^lib\/validation\.ts$/, ["validation", "api", "workflow"]],
   [/^app\/api\/mcp\//, ["mcp"]],
   [/^lib\/http\.ts$|^app\/api\//, ["http", "api"]],
+  [/^lib\/(?:ui|http|db\/deliveries)\.ts$|^app\/api\/deliveries\//, ["delivery-errors"]],
   [/^lib\/http\.ts$/, ["mcp"]],
   [/^lib\/scheduler\.ts$|^instrumentation\.ts$/, ["scheduler", "workflow", "persistence", "shutdown", "repairs", "ntfy", "backend-review", "beta-notification"]],
   [/^app\/api\/health\/|^lib\/scheduler\.ts$|^instrumentation\.ts$/, ["api"]],
@@ -37,7 +39,7 @@ const rules = [
   [/^scripts\/licensed-ci-policy\.mjs$|^\.github\/workflows\/ci\.yml$/, ["licensed-ci"]],
   [/^scripts\/release-guard\.mjs$|^\.github\/workflows\/release(?:-candidate)?\.yml$/, ["release", "ci-scope"]],
   [/^scripts\/generate-third-party-notices\.mjs$|^THIRD_PARTY_NOTICES\.md$/, ["release"]],
-  [/^scripts\/data-tools\.mjs$/, ["data-tools"]],
+  [/^scripts\/data-tools\.mjs$|^tests\/encrypted-backup-cases\.mjs$/, ["data-tools"]],
   [/^Dockerfile$|^scripts\/data-tools\.mjs$/, ["artifact"]],
   [/^scripts\/password-reset\.mjs$|^app\/api\/security\//, ["password-reset"]],
   [/^lib\/data-transfer\.ts$|^app\/api\/data\/|^tests\/data-transfer\.test\.ts$/, ["data-transfer"]],

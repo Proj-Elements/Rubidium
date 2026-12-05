@@ -21,6 +21,7 @@ Rubidium 用环境变量做配置。直接镜像部署写入 `rubidium.env`，�
 | `RUBIDIUM_PORT` | `3000` | Compose 在宿主机上暴露的端口。容器内部固定是 `3000`。 |
 | `RUBIDIUM_BACKUP_KEY` | 未设置 | 运维加密备份用的口令，16–1024 个 UTF-8 字节。别把口令和备份文件放在一起。 |
 | `RUBIDIUM_BACKUP_KEY_FILE` | 未设置 | 从文件读备份口令。文件权限必须是 `0600`；设了它就优先于 `RUBIDIUM_BACKUP_KEY`。 |
+| `RUBIDIUM_BACKUP_MEMORY_LIMIT_MIB` | `256` | 运维加密备份/恢复的明文内存上限，1–1024 MiB；超限明确失败，不使用磁盘暂存。需要 SQLite 序列化 API（已验证 Node 24.22.2）及足够可用内存，详见[数据管理](data-management.md)。 |
 
 签名 Cookie 的用途是隔离正常浏览器用户，并非不可更换的客户端身份。主动删除 Cookie 仍可绕过单浏览器计数，但不能重置数据库内的共享预算。相同数据目录中的服务进程使用同一份 SQLite `runtime_state` 计数，重启也不会清空；10 分钟内累计 1000 次失败会触发所有登录共用的 30 秒锁定，锁定结束后开始新预算。独立数据库之间不共享预算。
 
