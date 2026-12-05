@@ -9,6 +9,7 @@ const rules = [
   [/^lib\/(?:auth|db\/security)\.ts$/, ["setup", "password-reset"]],
   [/^lib\/password-override\.(?:mjs|d\.mts)$/, ["auth", "setup", "password-reset"]],
   [/^lib\/environment\.(?:mjs|d\.mts)$/, ["environment"]],
+  [/^lib\/endpoint-identity\.(?:mjs|d\.mts)$/, ["bark", "ntfy", "scheduler", "workflow", "backend-review", "beta-notification", "data-tools", "artifact"]],
   [/^lib\/storage-format\.(?:mjs|d\.mts)$/, ["db-init", "persistence", "data-transfer", "data-tools", "password-reset", "beta-storage"]],
   [/^lib\/(errors|storage)\.ts$/, ["auth", "bark", "db-init", "scheduler", "workflow", "api", "persistence", "shutdown"]],
   [/^lib\/(ui|resource)\.ts$|^components\/use-resource\.ts$/, ["ui"]],
@@ -19,6 +20,8 @@ const rules = [
   [/^app\/(?!api\/)|^components\//, ["ui"]],
   [/^lib\/bark\.ts$|^app\/api\/channels\/[^/]+\/test\//, ["bark", "ntfy", "scheduler", "workflow", "beta-notification"]],
   [/^lib\/(ntfy|notification)\.ts$/, ["bark", "ntfy", "scheduler", "api", "mcp", "beta-notification"]],
+  [/^lib\/(bark|ntfy|contracts)\.ts$/, ["backend-review"]],
+  [/^lib\/contracts\.ts$/, ["ntfy", "validation", "data-transfer"]],
   [/^lib\/cron\.ts$/, ["cron", "cron-review", "validation", "scheduler", "workflow", "api", "persistence"]],
   [/^lib\/db(?:\.ts|\/)/, ["auth", "db-init", "scheduler", "workflow", "api", "persistence", "shutdown", "data-tools", "data-transfer", "repairs", "backend-review", "mcp", "beta-notification"]],
   [/^lib\/types\.ts$/, ["bark", "ntfy", "cron", "cron-review", "validation", "scheduler", "workflow", "api", "ui", "data-tools", "repairs", "db-init", "persistence", "backend-review", "beta-notification"]],
@@ -34,6 +37,7 @@ const rules = [
   [/^scripts\/release-guard\.mjs$|^\.github\/workflows\/release(?:-candidate)?\.yml$/, ["release", "ci-scope"]],
   [/^scripts\/generate-third-party-notices\.mjs$|^THIRD_PARTY_NOTICES\.md$/, ["release"]],
   [/^scripts\/data-tools\.mjs$/, ["data-tools"]],
+  [/^Dockerfile$|^scripts\/data-tools\.mjs$/, ["artifact"]],
   [/^scripts\/password-reset\.mjs$|^app\/api\/security\//, ["password-reset"]],
   [/^lib\/data-transfer\.ts$|^app\/api\/data\/|^tests\/data-transfer\.test\.ts$/, ["data-transfer"]],
   [/^scripts\/(runtime-paths|build-preflight)\.mjs$/, ["data-tools", "artifact", "shutdown", "db-init"]],
@@ -99,7 +103,7 @@ export function selectChecks(files) {
     if (/^tests\/[^/]+\.test\.(ts|mjs)$/.test(file)) tests.add(file);
   }
   const source = files.some((file) => /^(app\/|components\/|lib\/|scripts\/(build-preflight|setup-heroui|runtime-paths|verify-standalone)\.mjs$|(?:instrumentation|proxy|next\.config)\.ts$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|postcss\.config\.mjs$|eslint\.config\.mjs$)/.test(file));
-  const container = files.some((file) => /^(Dockerfile$|\.dockerignore$|docker-compose(?:\.ghcr)?\.yml$|scripts\/(build-preflight|setup-heroui|container-smoke|runtime-paths|verify-standalone|start-server|data-tools|password-reset)\.mjs$|(?:instrumentation|proxy|next\.config)\.ts$|lib\/(?:environment|password-override|storage-format)\.(?:mjs|d\.mts)$|lib\/db\/|lib\/(auth|bark|contracts|cron|db|errors|http|logging|scheduler|storage|types|validation)\.ts$|app\/api\/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)/.test(file));
+  const container = files.some((file) => /^(Dockerfile$|\.dockerignore$|docker-compose(?:\.ghcr)?\.yml$|scripts\/(build-preflight|setup-heroui|container-smoke|runtime-paths|verify-standalone|start-server|data-tools|password-reset)\.mjs$|(?:instrumentation|proxy|next\.config)\.ts$|lib\/(?:environment|password-override|storage-format|endpoint-identity)\.(?:mjs|d\.mts)$|lib\/db\/|lib\/(auth|bark|contracts|cron|db|errors|http|logging|scheduler|storage|types|validation)\.ts$|app\/api\/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)/.test(file));
   const browser = selectBrowserTests(files).length > 0;
   const audit = files.some((file) => /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|scripts\/(?:ci-scope|setup-heroui)\.mjs|\.github\/workflows\/(?:ci|release|release-candidate)\.yml)$/.test(file));
   return { tests: [...tests].sort(), source, container, browser, ...(audit ? { audit: true } : {}) };

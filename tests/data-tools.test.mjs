@@ -13,6 +13,12 @@ import { backupData, backupDataEncrypted, MAX_SUPPORTED_SCHEMA_VERSION, restoreD
 
 const digest = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const backupKey = "test-data-tools-encryption-key-2030";
+const legacyEndpointStateKey = (channel) => {
+  const identity = channel.channelType === "ntfy"
+    ? `${channel.endpoint}\n${channel.deviceKey}\nntfy:${channel.topic}`
+    : `${channel.endpoint}\n${channel.deviceKey}`;
+  return `endpoint:${createHash("sha256").update(identity).digest("hex")}`;
+};
 
 test("Compose keeps the runtime data directory inside its persistent mount", () => {
   const compose = parse(readFileSync("docker-compose.yml", "utf8"));
@@ -180,7 +186,7 @@ test("restore preserves only unexpired endpoint cooldowns matching restored chan
   const future = String(now + 60 * 60 * 1000);
   const bark = { channelType: "bark", endpoint: "https://bark.example", deviceKey: "restore-credential", topic: "" };
   const ntfy = { ...bark, channelType: "ntfy", endpoint: "https://ntfy.example", topic: "restored" };
-  const matchingKeys = [endpointStateKey(bark), endpointStateKey(ntfy)];
+  const matchingKeys = [endpointStateKey(bark), endpointStateKey(ntfy), legacyEndpointStateKey(bark), legacyEndpointStateKey(ntfy)];
   const staleIdentities = [
     { ...bark, endpoint: "https://old.example" },
     { ...bark, deviceKey: "old-credential" },
@@ -202,6 +208,7 @@ test("restore preserves only unexpired endpoint cooldowns matching restored chan
       for (const { id, channel, until } of channels) {
         insertChannel.run(id, id, channel.endpoint, channel.deviceKey, channel.channelType, channel.topic);
         insertState.run(endpointStateKey(channel), until);
+        insertState.run(legacyEndpointStateKey(channel), until);
       }
       for (const channel of staleIdentities) insertState.run(endpointStateKey(channel), future);
       for (const key of ["scheduler_heartbeat", "scheduler_error", "scheduler_enqueue_error", "health_probe", "other_state"]) {

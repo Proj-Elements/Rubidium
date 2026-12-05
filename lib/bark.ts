@@ -1,5 +1,6 @@
 import type { BarkSettings } from "./types";
 import { redactSecrets } from "./errors";
+import { canonicalProviderUrl } from "./endpoint-identity.mjs";
 
 /**
  * Bark reports failures in two flavours:
@@ -63,11 +64,7 @@ export function barkPayload(settings: BarkSettings, title: string, body: string)
 
 /** Build `<endpoint>/push` and never inherit a query string or fragment. */
 export function barkPushUrl(endpoint: string): URL {
-  const url = new URL(endpoint);
-  url.pathname = `${url.pathname.replace(/\/+$/, "")}/push`;
-  url.search = "";
-  url.hash = "";
-  return url;
+  return canonicalProviderUrl("bark", endpoint);
 }
 
 /** Read at most 16 KiB of valid UTF-8 acknowledgement text. */

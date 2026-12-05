@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { pipeline } from "node:stream/promises";
 import { loadRuntimeEnvironment, runtimeDirectory } from "./runtime-paths.mjs";
 import { CURRENT_SCHEMA_VERSION, TRANSFER_VERSION, assertV2DataDirectory } from "../lib/storage-format.mjs";
+import { canonicalProviderUrl } from "../lib/endpoint-identity.mjs";
 import { getEnvironmentVariable } from "../lib/environment.mjs";
 
 const names = ["rubidium.sqlite", "session-secret.txt"];
@@ -247,10 +248,12 @@ export async function restoreData(source, destination) {
       try {
         const channelKeys = new Set(database.prepare("SELECT endpoint, device_key, type, topic FROM devices").all().flatMap((channel) => {
           if (channel.type !== "bark" && channel.type !== "ntfy") return [];
-          const identity = channel.type === "ntfy"
+          const legacyIdentity = channel.type === "ntfy"
             ? `${channel.endpoint}\n${channel.device_key}\nntfy:${channel.topic}`
             : `${channel.endpoint}\n${channel.device_key}`;
-          return [`endpoint:${createHash("sha256").update(identity).digest("hex")}`];
+          const endpoint = canonicalProviderUrl(channel.type, channel.endpoint, channel.topic).toString();
+          const canonicalIdentity = `${endpoint}\n${channel.device_key}${channel.type === "ntfy" ? `\nntfy:${channel.topic}` : ""}`;
+          return [legacyIdentity, canonicalIdentity].map((identity) => `endpoint:${createHash("sha256").update(identity).digest("hex")}`);
         }));
         const liveCooldowns = database.prepare("SELECT key, value FROM runtime_state WHERE key GLOB 'endpoint:*' AND CAST(value AS INTEGER) > ?")
           .all(Date.now()).filter(({ key, value }) => channelKeys.has(key) && Number.isSafeInteger(Number(value)));

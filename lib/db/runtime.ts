@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ChannelDeliverySettings } from "../types";
-import { barkPushUrl } from "../bark";
-import { ntfyPublishUrl } from "../ntfy";
+import { canonicalProviderUrl } from "../endpoint-identity.mjs";
 import { connection, databasePath, statement } from "./core";
 
 export function compactDatabase(): void {
@@ -16,9 +15,7 @@ export function writeRuntimeState(key: string, value: string): void {
 
 /** Identify the endpoint, credential and optional Ntfy topic that share a cooldown. */
 export function endpointStateKey(settings: Pick<ChannelDeliverySettings, "channelType" | "endpoint" | "deviceKey" | "topic">): string {
-  const url = settings.channelType === "ntfy"
-    ? ntfyPublishUrl(settings.endpoint, settings.topic)
-    : barkPushUrl(settings.endpoint);
+  const url = canonicalProviderUrl(settings.channelType, settings.endpoint, settings.topic);
   const identity = `${url.toString()}\n${settings.deviceKey}${settings.channelType === "ntfy" ? `\nntfy:${settings.topic}` : ""}`;
   return `endpoint:${createHash("sha256").update(identity).digest("hex")}`;
 }

@@ -60,6 +60,29 @@ test("environment helper changes run their configuration tests and container smo
   });
 });
 
+test("endpoint identity changes verify providers, cooldowns, restore and runner packaging", () => {
+  for (const file of ["lib/endpoint-identity.mjs", "lib/endpoint-identity.d.mts"]) {
+    const selected = selectChecks([file]);
+    for (const owner of ["bark.test.ts", "ntfy.test.ts", "scheduler.test.ts", "workflow.test.ts", "backend-review.test.ts", "beta-notification.test.ts", "data-tools.test.mjs", "artifact.test.mjs"]) {
+      assert.ok(selected.tests.includes(`tests/${owner}`), `${file} -> ${owner}`);
+    }
+    assert.equal(selected.source, true, file);
+    assert.equal(selected.container, true, file);
+  }
+  for (const file of ["Dockerfile", "scripts/data-tools.mjs"]) {
+    assert.ok(selectChecks([file]).tests.includes("tests/artifact.test.mjs"), file);
+  }
+});
+
+test("provider and credential changes select their persistence and import regressions", () => {
+  for (const file of ["lib/contracts.ts", "lib/ntfy.ts", "lib/bark.ts"]) {
+    assert.ok(selectChecks([file]).tests.includes("tests/backend-review.test.ts"), file);
+  }
+  for (const owner of ["ntfy", "validation", "data-transfer"]) {
+    assert.ok(selectChecks(["lib/contracts.ts"]).tests.includes(`tests/${owner}.test.ts`), owner);
+  }
+});
+
 test("password binding changes select auth, setup, reset and container checks", () => {
   for (const file of ["lib/password-override.mjs", "lib/password-override.d.mts"]) {
     assert.deepEqual(selectChecks([file]), {
@@ -107,7 +130,7 @@ test("shared types select every importing test owner", () => {
 });
 
 test("Ntfy modules select provider and dispatcher tests", () => {
-  assert.deepEqual(selectChecks(["lib/ntfy.ts", "lib/notification.ts"]).tests, ["tests/api.test.ts", "tests/bark.test.ts", "tests/beta-notification.test.ts", "tests/mcp.test.ts", "tests/ntfy.test.ts", "tests/scheduler.test.ts"]);
+  assert.deepEqual(selectChecks(["lib/ntfy.ts", "lib/notification.ts"]).tests, ["tests/api.test.ts", "tests/backend-review.test.ts", "tests/bark.test.ts", "tests/beta-notification.test.ts", "tests/mcp.test.ts", "tests/ntfy.test.ts", "tests/scheduler.test.ts"]);
 });
 
 test("documentation-only changes do not trigger unrelated application checks", () => {

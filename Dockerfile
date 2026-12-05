@@ -53,6 +53,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/scripts/runtime-paths.mjs ./scrip
 COPY --from=builder --chown=nextjs:nodejs /app/lib/environment.mjs ./lib/environment.mjs
 COPY --from=builder --chown=nextjs:nodejs /app/lib/password-override.mjs ./lib/password-override.mjs
 COPY --from=builder --chown=nextjs:nodejs /app/lib/storage-format.mjs ./lib/storage-format.mjs
+COPY --from=builder --chown=nextjs:nodejs /app/lib/endpoint-identity.mjs ./lib/endpoint-identity.mjs
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/data-tools.mjs ./scripts/data-tools.mjs
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/password-reset.mjs ./scripts/password-reset.mjs
 
