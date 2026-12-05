@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -136,6 +137,36 @@ test("live cooldown selection shares Bark identities, distinguishes Ntfy topics 
   }), true);
   const deliveries = db.listDeliveries({ page: 1, pageSize: 50 }).deliveries;
   assert.deepEqual(items.map((item) => deliveries.find((delivery) => delivery.id === item.id)?.status), ["pending", "sent", "pending", "sent"]);
+});
+
+test("provider URL aliases share cooldowns and legacy restored cooldowns", async () => {
+  db.saveChannel({ ...db.listChannels()[0], endpoint: "https://shared-cooldown.example", credential: "shared-cooldown-token" });
+  const barkAlias = db.saveChannel({ name: "Bark URL alias", type: "bark", endpoint: "https://shared-cooldown.example/", credential: "shared-cooldown-token" });
+  const ntfyA = db.saveChannel({ name: "Ntfy URL", type: "ntfy", endpoint: "https://ntfy-cooldown.example/base", topic: "same_topic", credential: "shared-cooldown-token" });
+  const ntfyAlias = db.saveChannel({ name: "Ntfy URL alias", type: "ntfy", endpoint: "https://ntfy-cooldown.example/base/", topic: "same_topic", credential: "shared-cooldown-token" });
+  const ntfyOtherTopic = db.saveChannel({ name: "Ntfy other topic", type: "ntfy", endpoint: "https://ntfy-cooldown.example/base/", topic: "other_topic", credential: "shared-cooldown-token" });
+  const defaultSettings = db.deliverySettings("default");
+  const barkSettings = db.deliverySettings(barkAlias.id);
+  assert.equal(db.endpointStateKey(defaultSettings), db.endpointStateKey(barkSettings));
+  assert.equal(db.endpointStateKey(db.deliverySettings(ntfyA.id)), db.endpointStateKey(db.deliverySettings(ntfyAlias.id)));
+  assert.notEqual(db.endpointStateKey(db.deliverySettings(ntfyAlias.id)), db.endpointStateKey(db.deliverySettings(ntfyOtherTopic.id)));
+
+  const oldIdentity = `${barkSettings.endpoint}\n${barkSettings.deviceKey}`;
+  const restoredLegacyKey = `endpoint:${createHash("sha256").update(oldIdentity).digest("hex")}`;
+  db.writeRuntimeState(restoredLegacyKey, String(due.getTime() + 60_000));
+  assert.deepEqual(db.coolingDownChannelIds(due).sort(), ["default", barkAlias.id].sort());
+
+  const canonicalKey = db.endpointStateKey(defaultSettings);
+  db.extendEndpointCooldown(canonicalKey, due.getTime() + 120_000);
+  assert.equal(db.readRuntimeState(canonicalKey), String(due.getTime() + 120_000));
+  assert.equal(db.readRuntimeState(restoredLegacyKey), String(due.getTime() + 120_000));
+  pendingDelivery("default");
+  pendingDelivery(barkAlias.id);
+  let requests = 0;
+  assert.equal(await scheduler.processOneDelivery(due, async () => { requests += 1; }), false);
+  assert.equal(requests, 0);
+  assert.equal(await scheduler.processOneDelivery(new Date(due.getTime() + 120_001), async () => { requests += 1; }), true);
+  assert.equal(requests, 1);
 });
 
 test("queued notification options cannot override live channel settings", async () => {

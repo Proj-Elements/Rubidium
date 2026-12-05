@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ChannelDeliverySettings } from "../types";
+import { barkPushUrl } from "../bark";
+import { ntfyPublishUrl } from "../ntfy";
 import { connection, databasePath, statement } from "./core";
 
 export function compactDatabase(): void {
@@ -14,6 +16,14 @@ export function writeRuntimeState(key: string, value: string): void {
 
 /** Identify the endpoint, credential and optional Ntfy topic that share a cooldown. */
 export function endpointStateKey(settings: Pick<ChannelDeliverySettings, "channelType" | "endpoint" | "deviceKey" | "topic">): string {
+  const url = settings.channelType === "ntfy"
+    ? ntfyPublishUrl(settings.endpoint, settings.topic)
+    : barkPushUrl(settings.endpoint);
+  const identity = `${url.toString()}\n${settings.deviceKey}${settings.channelType === "ntfy" ? `\nntfy:${settings.topic}` : ""}`;
+  return `endpoint:${createHash("sha256").update(identity).digest("hex")}`;
+}
+
+function legacyEndpointStateKey(settings: Pick<ChannelDeliverySettings, "channelType" | "endpoint" | "deviceKey" | "topic">): string {
   const identity = settings.channelType === "ntfy"
     ? `${settings.endpoint}\n${settings.deviceKey}\nntfy:${settings.topic}`
     : `${settings.endpoint}\n${settings.deviceKey}`;
@@ -27,12 +37,23 @@ export function coolingDownChannelIds(now: Date): string[] {
   if (!cooldowns.size) return [];
   const channels = statement("SELECT id, endpoint, device_key deviceKey, type channelType, topic FROM devices")
     .all() as Array<Pick<ChannelDeliverySettings, "channelType" | "endpoint" | "deviceKey" | "topic"> & { id: string }>;
-  return channels.filter((channel) => cooldowns.has(endpointStateKey(channel))).map((channel) => channel.id);
+  const activeIdentities = new Set<string>();
+  for (const channel of channels) {
+    const canonicalKey = endpointStateKey(channel);
+    if (cooldowns.has(canonicalKey) || cooldowns.has(legacyEndpointStateKey(channel))) activeIdentities.add(canonicalKey);
+  }
+  return channels.filter((channel) => activeIdentities.has(endpointStateKey(channel))).map((channel) => channel.id);
 }
 
 export function extendEndpointCooldown(key: string, until: number): void {
-  statement(`INSERT INTO runtime_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE
-    SET value = CAST(MAX(CAST(runtime_state.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)`).run(key, String(until));
+  const upsert = statement(`INSERT INTO runtime_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE
+    SET value = CAST(MAX(CAST(runtime_state.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)`);
+  upsert.run(key, String(until));
+  const channels = statement("SELECT endpoint, device_key deviceKey, type channelType, topic FROM devices")
+    .all() as Array<Pick<ChannelDeliverySettings, "channelType" | "endpoint" | "deviceKey" | "topic">>;
+  for (const channel of channels) {
+    if (endpointStateKey(channel) === key) upsert.run(legacyEndpointStateKey(channel), String(until));
+  }
 }
 export function readRuntimeState(key: string): string | null {
   return (statement("SELECT value FROM runtime_state WHERE key = ?").get(key) as { value: string } | undefined)?.value ?? null;
