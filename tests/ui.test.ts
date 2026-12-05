@@ -239,6 +239,20 @@ test("API error keys and interpolation values are localized without inspecting s
   await assert.rejects(api("/api/session"), (error: unknown) => error instanceof ApiError && !error.localized);
 });
 
+test("a delivery retry conflict keeps its actionable explanation in each locale", async (context) => {
+  context.mock.method(globalThis, "fetch", async () => Response.json({
+    error: "记录已送达、正在发送或已过期，无法重试",
+  }, { status: 409 }));
+
+  await assert.rejects(api("/api/deliveries/delivery-1/retry", { method: "POST" }), (error: unknown) => {
+    assert.ok(error instanceof ApiError);
+    assert.match(errorMessage(error, "en"), /already been sent, is in progress, or has expired/);
+    assert.match(errorMessage(error, "zh-TW"), /已送達、正在傳送或已過期/);
+    assert.match(errorMessage(error, "zh-CN"), /已送达、正在发送或已过期/);
+    return true;
+  });
+});
+
 test("invalid task limits, calendar dates, and missing response defaults cannot reach rendering", () => {
   const task = {
     id: "task", name: "Reminder", description: "", cron: "0 9 * * *", timeZone: "Asia/Shanghai", preset: "daily", status: "active",

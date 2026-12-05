@@ -318,6 +318,7 @@
   "delivery.cancelSelectedTitle": "取消选中的待投递消息？",
   "delivery.cancelSelectedDescription": "只处理当前页选中的待投递消息。投递记录会保留。",
   "delivery.retryQueued": "已提前加入投递队列；服务限流时仍会遵守等待时间。",
+  "delivery.retryUnavailable": "该投递已送达、正在发送或已过期，无法重试。",
   "delivery.cancelledToast": "已取消本条消息，记录已保留。未来排期不受影响。",
   "delivery.editedToast": "内容已修正，消息等待重试。",
   "delivery.processed": "已处理 {count} 条消息{partial}。",

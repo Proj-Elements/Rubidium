@@ -318,6 +318,7 @@
   "delivery.cancelSelectedTitle": "Cancel selected pending messages?",
   "delivery.cancelSelectedDescription": "Only selected pending messages on this page will be changed. Delivery history will remain.",
   "delivery.retryQueued": "Added to the delivery queue. Rate limits may still delay sending.",
+  "delivery.retryUnavailable": "This delivery has already been sent, is in progress, or has expired and cannot be retried.",
   "delivery.cancelledToast": "This message was cancelled. Its history was kept and future reminders are unaffected.",
   "delivery.editedToast": "Message updated. It is waiting to be retried.",
   "delivery.processed": "Processed {count} messages{partial}.",
