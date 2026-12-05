@@ -34,7 +34,7 @@ interface TaskEditorProps {
 export function TaskEditor({ editorState, ...actions }: TaskEditorProps) {
   const editorKey = editorState
     ? editorState.mode === "create"
-      ? "create"
+      ? `create:${editorState.instanceId ?? 0}`
       : `${editorState.mode}:${editorState.task.id}:${editorState.task.revision}`
     : "closed";
 

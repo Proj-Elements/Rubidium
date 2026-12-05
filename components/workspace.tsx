@@ -2,7 +2,7 @@
 
 import { Alert, Button, Spinner, Toast } from "@heroui/react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Locale } from "@/lib/i18n";
 import { SCHEDULE_TIME_ZONE, type AppSettings, type Task } from "@/lib/types";
 import { api, errorMessage } from "@/lib/ui";
@@ -25,6 +25,7 @@ function WorkspaceInner({ children }: { children: ReactNode }) {
   const [sessionError, setSessionError] = useState("");
   const [displayTimeZone, setDisplayTimeZone] = useState(SCHEDULE_TIME_ZONE);
   const [editorState, setEditorState] = useState<TaskEditorState | null>(null);
+  const editorInstanceId = useRef(0);
   const [detailTask, setDetailTask] = useState<Task | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -103,17 +104,28 @@ function WorkspaceInner({ children }: { children: ReactNode }) {
     await loadSession();
   }, [loadSession]);
 
+  const openNewReminder = useCallback(() => {
+    const nextState: TaskEditorState = { mode: "create", instanceId: ++editorInstanceId.current };
+    guardNavigation(() => setEditorState(nextState));
+  }, [guardNavigation]);
+  const openEditReminder = useCallback((task: Task) => {
+    guardNavigation(() => setEditorState({ mode: "edit", task }));
+  }, [guardNavigation]);
+  const openDuplicateReminder = useCallback((task: Task) => {
+    guardNavigation(() => setEditorState({ mode: "duplicate", task }));
+  }, [guardNavigation]);
+
   const contextValue = useMemo<WorkspaceContextValue>(
     () => ({
-      openNewReminder: () => setEditorState({ mode: "create" }),
-      openEditReminder: (task) => setEditorState({ mode: "edit", task }),
-      openDuplicateReminder: (task) => setEditorState({ mode: "duplicate", task }),
+      openNewReminder,
+      openEditReminder,
+      openDuplicateReminder,
       openReminderDetails: (task) => setDetailTask(task),
       openCommandPalette: () => setCommandOpen(true),
       refreshWorkspace,
       notifyChange,
     }),
-    [notifyChange, refreshWorkspace],
+    [notifyChange, openDuplicateReminder, openEditReminder, openNewReminder, refreshWorkspace],
   );
 
   if (sessionError && !session) {

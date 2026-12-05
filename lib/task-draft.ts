@@ -2,7 +2,7 @@ import { clientPresetCron, duplicateStart, localInputValue, toOffsetDateTime } f
 import { SCHEDULE_TIME_ZONE, type RecurrencePreset, type Task, type TaskInput } from "./types";
 
 export type TaskEditorState =
-  | { mode: "create" }
+  | { mode: "create"; instanceId?: number }
   | { mode: "edit"; task: Task }
   | { mode: "duplicate"; task: Task };
 

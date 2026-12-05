@@ -218,3 +218,48 @@ test("date termination requires an end date before saving", async ({ page }) => 
   await expect(editor).toBeVisible();
   expect(updateRequests).toBe(0);
 });
+
+test("command palette confirms replacing an unsaved reminder editor", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  const name = `Editor replacement ${test.info().project.name}`;
+  const created = await page.request.post("/api/tasks", {
+    data: {
+      name,
+      startsAt: "2035-04-01T09:00:00+08:00",
+      preset: "once",
+      cron: "0 9 * * *",
+      repeatCount: 1,
+      endDate: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+
+  await page.goto("/tasks");
+  await page.getByRole("button", { name: `更多操作 ${name}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: "编辑提醒", exact: true }).click();
+  const editEditor = page.getByRole("dialog", { name: "编辑提醒", exact: true });
+  const nameField = editEditor.getByLabel("提醒名称", { exact: true });
+  await nameField.fill("Unsaved replacement draft");
+
+  const guard = page.getByRole("alertdialog", { name: "放弃尚未保存的修改？", exact: true });
+  await page.keyboard.press("Control+k");
+  await page.getByRole("menuitem", { name: "新建提醒", exact: true }).click();
+  await expect(guard).toBeVisible();
+  await guard.getByRole("button", { name: "继续编辑", exact: true }).click();
+  await expect(nameField).toHaveValue("Unsaved replacement draft");
+
+  await page.keyboard.press("Control+k");
+  await page.getByRole("menuitem", { name: "新建提醒", exact: true }).click();
+  await expect(guard).toBeVisible();
+  await guard.getByRole("button", { name: "离开页面", exact: true }).click();
+
+  const createEditor = page.getByRole("dialog", { name: "新建提醒", exact: true });
+  await expect(createEditor).toBeVisible();
+  await expect(createEditor.getByLabel("提醒名称", { exact: true })).toHaveValue("");
+  await createEditor.getByRole("button", { name: "取消", exact: true }).click();
+
+  await page.getByRole("button", { name: `更多操作 ${name}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: "编辑提醒", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "编辑提醒", exact: true }).getByLabel("提醒名称", { exact: true })).toHaveValue(name);
+});
