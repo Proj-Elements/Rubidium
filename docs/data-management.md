@@ -50,11 +50,15 @@ unset RUBIDIUM_BACKUP_KEY
 
 运维快照包含 `rubidium.sqlite` 中的通知渠道凭据与访问密码哈希，以及存在时的 `session-secret.txt`。不再备份旧版明文访问密码文件。恢复出来的目录仍然是明文运行数据，必须限制文件系统访问。普通 `data:backup` / `data:restore` 生成的是明文快照，只应该写到权限受控的加密存储里。
 
-数据库运行时可能用 WAL/SHM 辅助文件，所以别直接复制正在运行的 SQLite 主文件当备份。也不要把数据目录放在不支持文件锁和可靠写入的网络文件系统上，更不要让多个实例共用一个 SQLite 数据目录。恢复不会覆盖目标目录；恢复完把 `RUBIDIUM_DATA_DIR` 指向新目录，再启动服务。
+加密备份和恢复会在系统临时目录（可用 `TMPDIR` 指定）创建权限为 `0700` 的明文暂存目录，内部文件为 `0600`。正常返回或捕获到错误时会清理，但 `SIGKILL`、进程崩溃或断电仍可能留下明文数据库和签名密钥。对临时存储也有加密要求的部署，应将 `TMPDIR` 指向容量足够的私有 tmpfs 或受控的加密文件系统；加密输出文件本身不代表暂存文件已经加密。
+
+TODO: 消除加密备份与恢复的持久明文暂存，或强制使用经过验证的临时存储；完成条件是在快照和加解密的各个阶段强制终止进程后，磁盘上均不残留明文临时数据，并保持现有备份格式兼容。
+
+数据库运行时可能用 WAL/SHM 辅助文件，所以别直接复制正在运行的 SQLite 主文件当备份。也不要把数据目录放在不支持文件锁和可靠写入的网络文件系统上，更不要让多个实例共用一个 SQLite 数据目录。恢复不会覆盖目标目录；容器部署必须把恢复后的数据目录挂载为容器内 `/app/data`，不能把 `RUBIDIUM_DATA_DIR` 指到持久卷挂载点之外。
 
 ## Docker 命名卷
 
-下面的命令同时适用于直接运行镜像和源码 Compose 部署，容器默认都叫 `rubidium`；修改过名称时请替换。先在本机建临时口令文件并限制权限，再复制进容器：
+下面的备份命令适用于直接运行镜像和源码 Compose 部署，容器默认都叫 `rubidium`；修改过名称时请替换。先在本机建临时口令文件并限制权限，再复制进容器：
 
 ```sh
 KEY_FILE="$(mktemp)"
@@ -74,9 +78,7 @@ docker exec -u 0 rubidium rm -r /tmp/rubidium-backup-20261122.enc
 docker exec -u 0 rubidium rm -f /tmp/rubidium-backup-key
 ```
 
-恢复前读取现有容器使用的卷名和镜像，继续使用同一个卷；直接镜像部署的默认卷为 `rubidium-v2-data`，源码 Compose 的卷名包含项目名前缀。下面命令面向命名卷；使用宿主机目录挂载时，请改成实际路径。
-
-停服务后，将备份目录及密钥文件只读挂进一次性容器；恢复目标必须是卷里尚不存在的新目录：
+恢复前先停服务，并通过一次性容器恢复到宿主机受限目录中的全新子目录。恢复出的 SQLite 数据和密钥是明文；恢复目标必须尚不存在：
 
 ```sh
 KEY_FILE="$(mktemp)"
@@ -87,22 +89,29 @@ IFS= read -r -s RUBIDIUM_BACKUP_KEY
 printf '\n'
 printf '%s' "$RUBIDIUM_BACKUP_KEY" > "$KEY_FILE"
 unset RUBIDIUM_BACKUP_KEY
-DATA_VOLUME="$(docker inspect rubidium --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Name}}{{end}}{{end}}')"
+RESTORE_PARENT="$PWD/rubidium-restores"
+mkdir -m 700 "$RESTORE_PARENT"
 IMAGE="$(docker inspect rubidium --format '{{.Image}}')"
-: "${DATA_VOLUME:?未找到 /app/data 命名卷，请确认实际挂载}"
 docker stop rubidium
 docker run --rm --user 0 \
   -e RUBIDIUM_BACKUP_KEY_FILE=/run/secrets/rubidium-backup-key \
-  -v "$DATA_VOLUME:/app/data" \
+  -v "$RESTORE_PARENT:/restore" \
   -v "$KEY_FILE:/run/secrets/rubidium-backup-key:ro" \
   -v /secure/backups:/backups:ro \
-  --entrypoint node "$IMAGE" \
-  /app/scripts/data-tools.mjs restore-encrypted \
-  /app/data/restore-20261122 /backups/rubidium-backup-20261122.enc
-docker run --rm --user 0 -v "$DATA_VOLUME:/app/data" \
-  --entrypoint chown "$IMAGE" -R 1001:1001 /app/data/restore-20261122
+  --entrypoint node "$IMAGE" /app/scripts/data-tools.mjs restore-encrypted \
+  /restore/data-restored-20261122 /backups/rubidium-backup-20261122.enc
+docker run --rm --user 0 -v "$RESTORE_PARENT:/restore" \
+  --entrypoint chown "$IMAGE" -R 1001:1001 /restore/data-restored-20261122
 ```
 
-把启动环境里的 `RUBIDIUM_DATA_DIR` 改成 `/app/data/restore-20261122`：直接镜像部署编辑 `rubidium.env` 并按[部署指南](deployment.md)仅重建容器、复用原卷；源码 Compose 编辑 `.env` 后执行 `docker compose up -d`。只执行 `docker start` 不会更新容器环境。
+源码 Compose 部署在 `.env` 中将 `RUBIDIUM_DATA_SOURCE` 指向该恢复目录的实际绝对路径，然后重建容器（示例路径须替换）：
 
-确认数据没问题之前，原目录和原卷都留着，不要使用会删卷的清理选项。命令里的 `/secure/backups`、快照名和恢复目录需换成实际路径，退出时删除临时口令文件。
+```dotenv
+RUBIDIUM_DATA_SOURCE=/absolute/path/rubidium-restores/data-restored-20261122
+```
+
+```sh
+docker compose up -d
+```
+
+Compose 将数据源固定挂载到容器 `/app/data`。默认 `rubidium-v2-data` 会沿用已有命名卷；若更换到新的宿主机恢复目录，先确认容器停机并保留原卷，验证成功前不要删除它。直接运行镜像时重建容器，将新目录挂载为 `/app/data`，例如 `-v "$RESTORE_PARENT/data-restored-20261122:/app/data"`；不要以新建空卷遮蔽恢复目录。确认数据没问题之前，原目录和原卷都留着，不要使用会删卷的清理选项。命令里的 `/secure/backups` 和恢复目录需换成实际路径；退出时删除临时口令文件。

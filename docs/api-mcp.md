@@ -10,7 +10,7 @@
 - 附带 `Authorization` 请求头的请求不会回退到 Cookie。`/api/security`、`/api/audit` 和网页导入导出只认有效的浏览器会话 Cookie；调用时不要附带该请求头。会话通过 `/api/session` 创建。
 - MCP 只接受 Bearer API token，不接受 Cookie。只读 token 可以发现工具、执行只读工具；写工具需要 `write` token。
 - JSON API 成功时返回该路由定义的 JSON 对象。输入有误、业务冲突和资源不存在统一返回 `{ "error": "..." }`；预期之外的故障返回脱敏的 500。经过 `apiRoute` 包装的响应会带上 `x-request-id`。
-- JSON 请求体最大 64 KiB。`POST`、`PUT`、`PATCH` 这类变更必须带 `Content-Type: application/json`，并通过同源检查；`DELETE` 同样会拒绝跨站来源。
+- 普通 JSON API 与 MCP 请求体最大 64 KiB；加密导入 `POST /api/data/import` 单独允许最多 60 MiB。`POST`、`PUT`、`PATCH` 这类变更必须带 `Content-Type: application/json`，并通过同源检查；`DELETE` 同样会拒绝跨站来源。
 - 修订号对不上返回 `409`，缺修订号或修订号无效返回 `428`。除非请求本身用了幂等键，否则不要自动重放有副作用的请求。
 
 ## HTTP API

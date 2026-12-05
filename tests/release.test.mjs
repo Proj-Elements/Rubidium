@@ -248,11 +248,11 @@ test("deployment guides pin the application version and separate image and sourc
   const compose = parse(readFileSync("docker-compose.yml", "utf8"));
   assert.equal(compose.services.rubidium.build.context, ".");
   assert.equal(compose.services.rubidium.image, "rubidium:local");
-  assert.equal(compose.services.rubidium.environment.RUBIDIUM_DATA_DIR, "${RUBIDIUM_DATA_DIR:-/app/data}");
-  assert.deepEqual(compose.services.rubidium.volumes, ["rubidium-v2-data:/app/data"]);
+  assert.equal(compose.services.rubidium.environment.RUBIDIUM_DATA_DIR, "/app/data");
+  assert.deepEqual(compose.services.rubidium.volumes, ["${RUBIDIUM_DATA_SOURCE:-rubidium-v2-data}:/app/data"]);
   assert.deepEqual(Object.keys(compose.volumes), ["rubidium-v2-data"]);
   const environment = readFileSync(".env.example", "utf8");
-  assert.match(environment, /^RUBIDIUM_DATA_DIR=$/m);
+  assert.match(environment, /^RUBIDIUM_DATA_SOURCE=rubidium-v2-data$/m);
   assert.doesNotMatch(environment, /RUBIDIUM_IMAGE|docker-compose\.ghcr/);
 });
 
