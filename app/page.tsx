@@ -16,7 +16,7 @@ import { useNavigationGuard } from "@/components/use-unsaved";
 import { useWorkspace } from "@/components/workspace-context";
 import { localeTags } from "@/lib/i18n";
 import { SCHEDULE_TIME_ZONE, type Dashboard } from "@/lib/types";
-import { clockTime, deliveryQueueState, formatTime, localDateValue } from "@/lib/ui";
+import { addCalendarDays, clockTime, deliveryQueueState, formatTime, localDateValue } from "@/lib/ui";
 
 function formatRelativeCountdown(targetIso: string, nowMs: number, locale: string): string {
   const diffMs = Date.parse(targetIso) - nowMs;
@@ -71,8 +71,8 @@ export default function OverviewPage() {
     [nowMs, displayTimeZone],
   );
   const tomorrowDate = useMemo(
-    () => localDateValue(new Date(nowMs + 86_400_000), displayTimeZone),
-    [nowMs, displayTimeZone],
+    () => addCalendarDays(todayDate, 1),
+    [todayDate],
   );
 
   const weekdayFormatter = useMemo(

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { api, ApiError, clientPresetCron, createIdempotencyKey, deliveryQueueState, duplicateStart, errorMessage, formatTime, localInputValue, toOffsetDateTime, validApiPayload } from "../lib/ui";
+import { addCalendarDays, api, ApiError, clientPresetCron, createIdempotencyKey, deliveryQueueState, duplicateStart, errorMessage, formatTime, localDateValue, localInputValue, toOffsetDateTime, validApiPayload } from "../lib/ui";
 import { createResourcePoller } from "../lib/resource";
 import { translate } from "../lib/i18n";
 
@@ -321,6 +321,17 @@ test("task wall-clock conversion keeps preset days and rejects nonexistent DST t
   assert.equal(clientPresetCron("daily", "not-a-date"), "");
   assert.equal(toOffsetDateTime("2026-03-08T02:30", "America/New_York"), "");
   assert.equal(toOffsetDateTime("2026-11-01T01:30", "America/New_York"), "2026-11-01T05:30:00.000Z");
+});
+
+test("calendar day arithmetic keeps tomorrow aligned across daylight-saving changes", () => {
+  const now = new Date("2026-03-08T04:30:00.000Z");
+  const timeZone = "America/New_York";
+  const today = localDateValue(now, timeZone);
+
+  assert.equal(today, "2026-03-07");
+  assert.equal(addCalendarDays(today, 1), "2026-03-08");
+  assert.equal(localDateValue(new Date(now.getTime() + 86_400_000), timeZone), "2026-03-09");
+  assert.equal(addCalendarDays("2030-02-31", 1), "");
 });
 
 test("wall-clock conversion preserves an unchanged saved instant in a DST overlap", () => {

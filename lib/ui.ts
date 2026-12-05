@@ -35,6 +35,14 @@ export function localDateValue(date = new Date(), timeZone = SCHEDULE_TIME_ZONE)
   return localInputValue(date, timeZone).slice(0, 10);
 }
 
+export function addCalendarDays(dateValue: string, days: number): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || !Number.isSafeInteger(days)) return "";
+  const date = new Date(`${dateValue}T00:00:00.000Z`);
+  if (!validDate(date) || date.toISOString().slice(0, 10) !== dateValue) return "";
+  date.setUTCDate(date.getUTCDate() + days);
+  return validDate(date) ? date.toISOString().slice(0, 10) : "";
+}
+
 /** Preserve an unchanged saved instant; new overlap times use the earlier occurrence. */
 export function toOffsetDateTime(value: string, timeZone = SCHEDULE_TIME_ZONE, savedInstant?: string): string {
   const wall = Date.parse(`${value}:00Z`);
