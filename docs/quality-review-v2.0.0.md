@@ -1,5 +1,7 @@
 # Rubidium v2.0.0 Quality Review
 
+> Historical report, superseded by [the independent reassessment](quality-reassessment-v2.0.0.md). The former 9.5 score and no-open-P1 conclusion did not withstand the deeper review. Use the reassessment's scores, fixes and unresolved risks for the current review branch.
+
 Review date: 2026-12-05 (Asia/Shanghai)
 Baseline: immutable `v2.0.0`, commit `7915ca2d43adf215653799fb8fd40bd66561cc1f`
 Reviewed candidate: `codex/rubidium-quality-audit-fixes`, including fixes through `6124a61`
