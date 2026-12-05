@@ -156,6 +156,7 @@ function refreshCredential(): void {
 const failedLogins = new Map<string, { count: number; firstFailureAt: number; lockedUntil: number }>();
 const FAILED_LOGIN_WINDOW_MS = 10 * 60_000;
 const FAILED_LOGIN_LOCKOUT_MS = 10 * 60_000;
+const LOGIN_LIMITER_COOKIE_TTL_MS = FAILED_LOGIN_WINDOW_MS + FAILED_LOGIN_LOCKOUT_MS;
 const GLOBAL_FAILED_LOGIN_LOCKOUT_MS = 30_000;
 // With trusted proxy headers an attacker can rotate client keys freely, so keep the
 // in-memory limiter bounded instead of letting it grow with every new address.
@@ -270,6 +271,12 @@ export function loginRetryAfter(clientKey: string, now = Date.now()): number {
 }
 
 function loginLimiterClient(request: Request, now = Date.now()): { key: string; cookie: string | null } {
+  const setLimiterCookie = (id: string): string => {
+    const payload = Buffer.from(JSON.stringify({ id, exp: now + LOGIN_LIMITER_COOKIE_TTL_MS })).toString("base64url");
+    const signature = createHmac("sha256", sessionSecret).update(`login-limiter:${payload}`).digest("base64url");
+    const secure = requestUsesHttps(request) ? "; Secure" : "";
+    return `${LOGIN_LIMITER_COOKIE}=${payload}.${signature}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${LOGIN_LIMITER_COOKIE_TTL_MS / 1000}${secure}`;
+  };
   const token = getCookieValue(request.headers.get("cookie"), LOGIN_LIMITER_COOKIE);
   if (token && token.length <= 512) {
     const [payload, signature, ...extra] = token.split(".");
@@ -280,20 +287,15 @@ function loginLimiterClient(request: Request, now = Date.now()): { key: string; 
         try {
           const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { id?: string; exp?: number };
           if (typeof decoded.id === "string" && decoded.id.length >= 32 && typeof decoded.exp === "number"
-            && Number.isSafeInteger(decoded.exp) && decoded.exp > now && decoded.exp <= now + FAILED_LOGIN_WINDOW_MS) {
-            return { key: `browser:${decoded.id}`, cookie: null };
+            && Number.isSafeInteger(decoded.exp) && decoded.exp > now && decoded.exp <= now + LOGIN_LIMITER_COOKIE_TTL_MS) {
+            return { key: `browser:${decoded.id}`, cookie: setLimiterCookie(decoded.id) };
           }
         } catch {}
       }
     }
   }
   const id = randomBytes(32).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ id, exp: now + FAILED_LOGIN_WINDOW_MS })).toString("base64url");
-  const signature = createHmac("sha256", sessionSecret).update(`login-limiter:${payload}`).digest("base64url");
-  return {
-    key: `browser:${id}`,
-            cookie: `${LOGIN_LIMITER_COOKIE}=${payload}.${signature}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${FAILED_LOGIN_WINDOW_MS / 1000}${requestUsesHttps(request) ? "; Secure" : ""}`,
-  };
+  return { key: `browser:${id}`, cookie: setLimiterCookie(id) };
 }
 
 export function ensureLoginLimiterCookie(request: Request, now = Date.now()): string | null {

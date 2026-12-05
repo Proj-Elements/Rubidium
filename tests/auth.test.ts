@@ -113,7 +113,7 @@ test("signed limiter cookies isolate browser failures without trusting forwarded
   const cookie = first.cookie.split(";")[0];
   const sameBrowser = auth.loginClientKey(new Request("http://localhost:3000/api/session", { headers: { cookie, "x-real-ip": "9.9.9.9" } }), 20_001);
   assert.equal(sameBrowser.key, first.key);
-  assert.equal(sameBrowser.cookie, null);
+  assert.ok(sameBrowser.cookie);
 
   const second = auth.loginClientKey(new Request("http://localhost:3000/api/session"), 20_001);
   assert.notEqual(second.key, first.key);
@@ -128,9 +128,40 @@ test("signed limiter cookies isolate browser failures without trusting forwarded
   }), 20_010);
   assert.notEqual(forged.key, "browser:attacker-controlled");
   assert.ok(forged.cookie);
-  const expired = auth.loginClientKey(new Request("http://localhost:3000/api/session", { headers: { cookie } }), 620_001);
+  const expired = auth.loginClientKey(new Request("http://localhost:3000/api/session", { headers: { cookie } }), 1_220_001);
   assert.notEqual(expired.key, first.key);
   assert.ok(expired.cookie);
+});
+
+test("signed limiter cookies refresh without changing the client ID before a lockout would outlive expiry", (context) => {
+  context.after(() => auth.__resetFailedLoginsForTests());
+  auth.__resetFailedLoginsForTests();
+  delete process.env.RUBIDIUM_TRUST_PROXY;
+  const base = 10_000_000_000_000;
+  const initial = auth.loginClientKey(new Request("http://localhost:3000/api/session"), base);
+  assert.ok(initial.cookie);
+  let cookie = initial.cookie.split(";")[0];
+  const payload = cookie.split("=")[1].split(".")[0];
+  const initialId = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")).id;
+  const firstExpiry = Number(JSON.parse(Buffer.from(payload, "base64url").toString("utf8")).exp);
+  assert.match(initial.cookie, /Max-Age=1200/);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const now = firstExpiry - 5 + attempt;
+    const current = auth.loginClientKey(new Request("http://localhost:3000/api/session", { headers: { cookie } }), now);
+    assert.equal(current.key, initial.key);
+    assert.ok(current.cookie);
+    cookie = current.cookie.split(";")[0];
+    const refreshedPayload = cookie.split("=")[1].split(".")[0];
+    const refreshed = JSON.parse(Buffer.from(refreshedPayload, "base64url").toString("utf8"));
+    assert.equal(refreshed.id, initialId);
+    assert.equal(refreshed.exp, now + 1_200_000);
+    assert.equal(auth.verifyPassword("wrong", now, current.key), false);
+  }
+
+  const retry = auth.loginClientKey(new Request("http://localhost:3000/api/session", { headers: { cookie } }), firstExpiry + 1000);
+  assert.equal(retry.key, initial.key);
+  assert.ok(auth.loginRetryAfter(retry.key, firstExpiry + 1000) > 0);
+  assert.equal(auth.verifyPassword("test-access-password", firstExpiry + 1000, retry.key), false);
 });
 
 test("changing the password invalidates persisted sessions across process restarts", () => {
