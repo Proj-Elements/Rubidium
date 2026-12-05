@@ -43,6 +43,23 @@ export function addCalendarDays(dateValue: string, days: number): string {
   return validDate(date) ? date.toISOString().slice(0, 10) : "";
 }
 
+export function formatRelativeCountdown(targetIso: string, nowMs: number, locale: Locale): string {
+  const diffMs = Date.parse(targetIso) - nowMs;
+  if (!Number.isFinite(diffMs) || diffMs <= 60_000) return "";
+
+  const totalMinutes = Math.round(diffMs / 60_000);
+  let hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const parts: string[] = [];
+  if (hours >= 24) {
+    parts.push(translate(locale, "overview.countdownDays", { count: Math.floor(hours / 24) }));
+    hours %= 24;
+  }
+  if (hours > 0) parts.push(translate(locale, "overview.countdownHours", { count: hours }));
+  if (minutes > 0) parts.push(translate(locale, "overview.countdownMinutes", { count: minutes }));
+  return parts.join(locale === "en" ? " " : "");
+}
+
 /** Preserve an unchanged saved instant; new overlap times use the earlier occurrence. */
 export function toOffsetDateTime(value: string, timeZone = SCHEDULE_TIME_ZONE, savedInstant?: string): string {
   const wall = Date.parse(`${value}:00Z`);

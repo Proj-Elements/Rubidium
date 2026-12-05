@@ -16,28 +16,7 @@ import { useNavigationGuard } from "@/components/use-unsaved";
 import { useWorkspace } from "@/components/workspace-context";
 import { localeTags } from "@/lib/i18n";
 import { SCHEDULE_TIME_ZONE, type Dashboard } from "@/lib/types";
-import { addCalendarDays, clockTime, deliveryQueueState, formatTime, localDateValue } from "@/lib/ui";
-
-function formatRelativeCountdown(targetIso: string, nowMs: number, locale: string): string {
-  const diffMs = Date.parse(targetIso) - nowMs;
-  if (!Number.isFinite(diffMs) || diffMs <= 60_000) return "";
-  const totalMinutes = Math.round(diffMs / 60_000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours >= 24) {
-    const days = Math.floor(hours / 24);
-    const remHours = hours % 24;
-    return locale.startsWith("zh")
-      ? `${days}天${remHours > 0 ? `${remHours}小时` : ""}`
-      : `${days}d ${remHours > 0 ? `${remHours}h` : ""}`.trim();
-  }
-  if (hours > 0) {
-    return locale.startsWith("zh")
-      ? `${hours}小时${minutes > 0 ? `${minutes}分钟` : ""}`
-      : `${hours}h ${minutes > 0 ? `${minutes}m` : ""}`.trim();
-  }
-  return locale.startsWith("zh") ? `${totalMinutes}分钟` : `${totalMinutes}m`;
-}
+import { addCalendarDays, clockTime, deliveryQueueState, formatRelativeCountdown, formatTime, localDateValue } from "@/lib/ui";
 
 export default function OverviewPage() {
   const router = useRouter();

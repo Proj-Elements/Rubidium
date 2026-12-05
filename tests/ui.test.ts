@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addCalendarDays, api, ApiError, clientPresetCron, createIdempotencyKey, deliveryQueueState, duplicateStart, errorMessage, formatTime, localDateValue, localInputValue, toOffsetDateTime, validApiPayload } from "../lib/ui";
+import { addCalendarDays, api, ApiError, clientPresetCron, createIdempotencyKey, deliveryQueueState, duplicateStart, errorMessage, formatRelativeCountdown, formatTime, localDateValue, localInputValue, toOffsetDateTime, validApiPayload } from "../lib/ui";
 import { createResourcePoller } from "../lib/resource";
 import { translate } from "../lib/i18n";
 
@@ -346,6 +346,16 @@ test("calendar day arithmetic keeps tomorrow aligned across daylight-saving chan
   assert.equal(addCalendarDays(today, 1), "2026-03-08");
   assert.equal(localDateValue(new Date(now.getTime() + 86_400_000), timeZone), "2026-03-09");
   assert.equal(addCalendarDays("2030-02-31", 1), "");
+});
+
+test("relative countdown units use the selected locale", () => {
+  const now = Date.parse("2030-01-01T00:00:00.000Z");
+  assert.equal(formatRelativeCountdown("2030-01-01T01:30:00.000Z", now, "en"), "1h 30m");
+  assert.equal(formatRelativeCountdown("2030-01-01T01:30:00.000Z", now, "zh-CN"), "1小时30分钟");
+  assert.equal(formatRelativeCountdown("2030-01-01T01:30:00.000Z", now, "zh-TW"), "1小時30分鐘");
+  assert.equal(formatRelativeCountdown("2030-01-02T12:00:00.000Z", now, "zh-TW"), "1天12小時");
+  assert.equal(formatRelativeCountdown("2030-01-02T00:30:00.000Z", now, "zh-TW"), "1天30分鐘");
+  assert.equal(formatRelativeCountdown("2030-01-01T00:00:30.000Z", now, "zh-TW"), "");
 });
 
 test("wall-clock conversion preserves an unchanged saved instant in a DST overlap", () => {
