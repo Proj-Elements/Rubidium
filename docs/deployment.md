@@ -41,7 +41,7 @@ cp .env.example .env
 chmod 600 .env
 ```
 
-编辑 `.env`，设置 `RUBIDIUM_SETUP_TOKEN` 或 `RUBIDIUM_PASSWORD`。`RUBIDIUM_DATA_DIR` 留空时，Compose 使用持久卷挂载的 `/app/data`；`RUBIDIUM_BIND_ADDR` 和 `RUBIDIUM_PORT` 仅控制宿主机监听。
+编辑 `.env`，设置 `RUBIDIUM_SETUP_TOKEN` 或 `RUBIDIUM_PASSWORD`。容器内的数据目录固定为持久挂载点 `/app/data`，不要用 `RUBIDIUM_DATA_DIR` 把它改到卷外。默认 `RUBIDIUM_DATA_SOURCE=rubidium-v2-data` 沿用 Docker 命名卷；新安装也可将它设为宿主机目录（例如 `./data`）。已有部署更换数据源前必须先备份并迁移数据，否则会启动空实例。`RUBIDIUM_BIND_ADDR` 和 `RUBIDIUM_PORT` 仅控制宿主机监听。
 
 `docker-compose.yml` 从源码构建本地镜像，不拉取 GHCR 上的 Rubidium 镜像。把有效的 HeroUI Pro 访问码设进当前终端的 `HEROUI_KEY`；Compose 通过 BuildKit secret 注入，不传给运行容器，也不留在镜像层里。
 

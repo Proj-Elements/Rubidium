@@ -6,12 +6,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { parse } from "yaml";
 import { CURRENT_SCHEMA_VERSION } from "../lib/db/core.ts";
 import { endpointStateKey } from "../lib/db.ts";
 import { backupData, backupDataEncrypted, MAX_SUPPORTED_SCHEMA_VERSION, restoreData, restoreDataEncrypted } from "../scripts/data-tools.mjs";
 
 const digest = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const backupKey = "test-data-tools-encryption-key-2030";
+
+test("Compose keeps the runtime data directory inside its persistent mount", () => {
+  const compose = parse(readFileSync("docker-compose.yml", "utf8"));
+  const service = compose.services.rubidium;
+  assert.equal(service.environment.RUBIDIUM_DATA_DIR, "/app/data");
+  assert.deepEqual(service.volumes, ["${RUBIDIUM_DATA_SOURCE:-rubidium-v2-data}:/app/data"]);
+  assert.match(readFileSync(".env.example", "utf8"), /^RUBIDIUM_DATA_SOURCE=rubidium-v2-data$/m);
+});
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "barker-data-tools-"));
