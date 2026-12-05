@@ -13,7 +13,7 @@ allowBuilds:
 # HeroUI's setup CLI still permits figlet versions affected by GHSA-62ch-8vmq-8xm7.
 # TODO: Remove the override when that CLI excludes vulnerable figlet versions.
 overrides:
-  cross-spawn: 7.1.0
+  cross-spawn: 7.1.1
   "heroui-pro>figlet": "1.11.3"
   "heroui-pro>tar": 8.0.2
   # TODO: Remove after heroui-setup updates its vulnerable exact tar dependency.

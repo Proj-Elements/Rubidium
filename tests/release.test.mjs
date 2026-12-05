@@ -208,19 +208,19 @@ test("transitive archive and process-spawn dependencies are pinned beyond publis
   const workspace = parse(readFileSync("pnpm-workspace.yaml", "utf8"));
   const lock = parseAllDocuments(readFileSync("pnpm-lock.yaml", "utf8"))
     .map((document) => document.toJSON())
-    .find((document) => document?.overrides?.["cross-spawn"] === "7.1.0");
+    .find((document) => document?.overrides?.["cross-spawn"] === "7.1.1");
   assert.ok(lock);
-  assert.equal(workspace.overrides["cross-spawn"], "7.1.0");
+  assert.equal(workspace.overrides["cross-spawn"], "7.1.1");
   assert.equal(workspace.overrides["heroui-pro>tar"], "8.0.2");
   assert.equal(workspace.overrides["heroui-setup@1.0.4>tar"], "8.0.2");
   assert.equal(workspace.overrides["@typescript-eslint/typescript-estree@8.71.2>minimatch"], "11.0.10");
-  assert.ok(lock.packages["cross-spawn@7.1.0"]);
+  assert.ok(lock.packages["cross-spawn@7.1.1"]);
   assert.ok(lock.packages["tar@8.0.2"]);
   assert.ok(lock.packages["minimatch@11.0.10"]);
   const sdk = Object.entries(lock.snapshots).find(([name]) => name.startsWith("@modelcontextprotocol/sdk@1.32.2"))?.[1];
   const pro = Object.entries(lock.snapshots).find(([name]) => name.startsWith("@heroui-pro/react@1.0.0-beta.11"))?.[1];
   const setup = lock.snapshots["heroui-setup@1.0.4"];
-  assert.equal(sdk.dependencies["cross-spawn"], "7.1.0");
+  assert.equal(sdk.dependencies["cross-spawn"], "7.1.1");
   assert.equal(pro.dependencies["heroui-pro"], "1.0.0-beta.14");
   assert.equal(setup.dependencies.tar, "8.0.2");
 });

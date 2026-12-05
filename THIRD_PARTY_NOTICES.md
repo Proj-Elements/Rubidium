@@ -155,7 +155,7 @@ Regenerate this inventory with `pnpm licenses:notice` after dependency changes. 
 | cookie-signature | 1.2.2 | MIT |
 | cors | 2.8.6 | MIT |
 | croner | 10.0.1 | MIT |
-| cross-spawn | 7.1.0 | MIT |
+| cross-spawn | 7.1.1 | MIT |
 | csstype | 3.2.3 | MIT |
 | d3-array | 3.2.5 | ISC |
 | d3-color | 3.1.1 | ISC |
