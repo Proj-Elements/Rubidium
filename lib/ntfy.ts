@@ -1,13 +1,11 @@
 import { DeliveryError, responseText, retryAfter } from "./bark";
+import { ntfyBearerTokenSchema } from "./contracts";
+import { canonicalProviderUrl } from "./endpoint-identity.mjs";
 import { redactSecrets } from "./errors";
 import type { ChannelDeliverySettings } from "./types";
 
 export function ntfyPublishUrl(endpoint: string, topic: string): URL {
-  const url = new URL(endpoint);
-  url.pathname = `${url.pathname.replace(/\/+$/, "")}/${encodeURIComponent(topic)}`;
-  url.search = "";
-  url.hash = "";
-  return url;
+  return canonicalProviderUrl("ntfy", endpoint, topic);
 }
 
 function encodedTitle(value: string): string {
@@ -20,7 +18,10 @@ export async function sendNtfy(
   body: string,
   fetcher: typeof fetch = fetch,
 ): Promise<void> {
-  const token = settings.deviceKey.trim();
+  const token = settings.deviceKey;
+  if (token && !ntfyBearerTokenSchema.safeParse(token).success) {
+    throw new DeliveryError("Ntfy 凭据格式无效，请更新后重试", { kind: "permanent", scope: "endpoint" });
+  }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
   try {

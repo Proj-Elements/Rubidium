@@ -56,6 +56,8 @@ export const settingsFields = z.object({
   title: z.string().trim().min(1).max(100), sound: z.string().trim().max(80), group: z.string().trim().max(100), icon: httpUrl,
 }).strict();
 
+export const ntfyBearerTokenSchema = z.string().max(512).refine((value) => value.trim() === value && /^[-A-Za-z0-9._~+\/]+=*$/.test(value), "Ntfy 凭据格式无效");
+
 export const channelFields = z.object({
   name: z.string().trim().min(1, "渠道名称不能为空").max(80, "渠道名称最多 80 个字符").refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "渠道名称不能包含控制字符"),
   type: z.enum(["bark", "ntfy"]),
@@ -69,6 +71,9 @@ export const channelFields = z.object({
   credential: z.string().trim().max(512, "渠道凭据过长").refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "渠道凭据不能包含控制字符").optional().default(""),
 }).superRefine((value, context) => {
   if (value.type === "bark" && value.topic) context.addIssue({ code: "custom", path: ["topic"], message: "Bark 渠道不使用主题" });
+  if (value.type === "ntfy" && value.credential && !ntfyBearerTokenSchema.safeParse(value.credential).success) {
+    context.addIssue({ code: "custom", path: ["credential"], message: "Ntfy 凭据格式无效" });
+  }
   if (value.type === "ntfy" && !/^[A-Za-z0-9_-]{1,64}$/.test(value.topic)) {
     context.addIssue({ code: "custom", path: ["topic"], message: "Ntfy 主题须为 1–64 位字母、数字、下划线或连字符" });
   }

@@ -169,6 +169,30 @@ test("provider URL aliases share cooldowns and legacy restored cooldowns", async
   assert.equal(requests, 1);
 });
 
+test("invalid persisted Ntfy credentials are held for repair without retry", async (context) => {
+  context.mock.method(console, "error", () => {});
+  const channel = db.saveChannel({ name: "Stored Ntfy token", type: "ntfy", endpoint: "https://stored-token.ntfy.example", topic: "stored_token", credential: "valid-token" });
+  const item = pendingDelivery(channel.id);
+  assert.throws(() => db.saveChannel({ ...channel, name: channel.name, endpoint: channel.endpoint, topic: channel.topic, credential: "tk_通知", revision: channel.revision }), { status: 400 });
+  db.__rawDatabaseForTests().prepare("UPDATE devices SET device_key = ? WHERE id = ?").run("tk_通知", channel.id);
+  const { sendNotification } = await import("../lib/notification");
+  let requests = 0;
+  const deliver = (settings: Parameters<typeof sendNotification>[0], title: string, body: string) => sendNotification(settings, title, body, async (_url, init) => {
+    requests += 1;
+    new Headers(init?.headers);
+    return Response.json({ id: "message-id", event: "message", topic: channel.topic });
+  });
+  assert.equal(await scheduler.processOneDelivery(due, deliver), true);
+  const failed = db.listDeliveries({ page: 1, pageSize: 50 }).deliveries.find(({ id }) => id === item.id)!;
+  assert.equal(failed.status, "pending");
+  assert.equal(failed.manualOnly, true);
+  assert.equal(failed.attempts, 1);
+  assert.equal(requests, 0);
+  assert.equal(db.__rawDatabaseForTests().prepare("SELECT lease_until FROM deliveries WHERE id = ?").get(item.id)?.lease_until, null);
+  assert.equal(await scheduler.processOneDelivery(new Date(due.getTime() + 3_600_000), deliver), false);
+  assert.equal(requests, 0);
+});
+
 test("queued notification options cannot override live channel settings", async () => {
   const channel = db.saveChannel({
     name: "Protected channel", type: "ntfy", endpoint: "https://trusted.example", credential: "live-channel-credential", topic: "trusted_topic",
