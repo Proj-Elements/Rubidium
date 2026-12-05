@@ -26,7 +26,7 @@ import {
   reminderContentBytes,
 } from "@/lib/contracts";
 import { SCHEDULE_TIME_ZONE, type Delivery, type DeliveryAttempt } from "@/lib/types";
-import { api, errorMessage, formatTime } from "@/lib/ui";
+import { api, errorMessage, formatTime, localizeDeliveryDiagnostic } from "@/lib/ui";
 import { Glyph } from "./icons";
 import { useTranslations } from "./locale-provider";
 import { DeliveryStatusChip } from "./status-chip";
@@ -255,7 +255,7 @@ function DeliveryDetailsInner({
                     <Alert.Indicator />
                     <Alert.Content>
                       <Alert.Title>{t("reminder.detail.lastError")}</Alert.Title>
-                      <Alert.Description>{delivery.lastError}</Alert.Description>
+                      <Alert.Description>{localizeDeliveryDiagnostic(delivery.lastError, locale)}</Alert.Description>
                     </Alert.Content>
                   </Alert>
                 )}
@@ -499,7 +499,7 @@ function DeliveryDetailsInner({
                                 </time>
                               </div>
                               {attempt.error && (
-                                <p className="text-danger text-xs leading-snug">{attempt.error}</p>
+                                <p className="text-danger text-xs leading-snug">{localizeDeliveryDiagnostic(attempt.error, locale)}</p>
                               )}
                             </Timeline.Content>
                           </Timeline.Item>

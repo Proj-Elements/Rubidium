@@ -9,7 +9,7 @@ import { useTranslations } from "@/components/locale-provider";
 import { TaskStatusChip } from "@/components/status-chip";
 import { useWorkspace } from "@/components/workspace-context";
 import type { Task } from "@/lib/types";
-import { formatTime } from "@/lib/ui";
+import { formatTime, localizeDeliveryDiagnostic } from "@/lib/ui";
 import type { TaskConfirmation } from "./use-task-actions";
 
 export function TaskCollection({ tasks, selectedKeys, onSelectionChange, displayTimeZone, busy, onStatus, onConfirm }: {
@@ -90,7 +90,7 @@ export function TaskCollection({ tasks, selectedKeys, onSelectionChange, display
             {task.name}
           </button>
           {task.description && <span className="text-muted truncate text-xs">{task.description}</span>}
-          {task.lastError && <span className="text-danger truncate text-[11px]">{task.lastError}</span>}
+          {task.lastError && <span className="text-danger truncate text-[11px]">{localizeDeliveryDiagnostic(task.lastError, locale)}</span>}
         </div>
       ),
     },

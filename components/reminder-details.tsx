@@ -3,7 +3,7 @@
 import { Alert, AlertDialog, Button, Chip, Drawer, Surface, toast } from "@heroui/react";
 import { useEffect, useState } from "react";
 import { SCHEDULE_TIME_ZONE, type Channel, type Task } from "@/lib/types";
-import { api, errorMessage, formatTime } from "@/lib/ui";
+import { api, errorMessage, formatTime, localizeDeliveryDiagnostic } from "@/lib/ui";
 import { Glyph } from "./icons";
 import { useTranslations } from "./locale-provider";
 import { TaskStatusChip } from "./status-chip";
@@ -167,7 +167,7 @@ export function ReminderDetails({
                     <Alert.Indicator />
                     <Alert.Content>
                       <Alert.Title>{t("reminder.detail.lastError")}</Alert.Title>
-                      <Alert.Description>{task.lastError}</Alert.Description>
+                      <Alert.Description>{localizeDeliveryDiagnostic(task.lastError, locale)}</Alert.Description>
                     </Alert.Content>
                   </Alert>
                 )}

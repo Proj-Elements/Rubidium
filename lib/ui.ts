@@ -133,6 +133,17 @@ export function errorMessage(error: unknown, locale?: Locale): string {
   return error.message;
 }
 
+export function localizeDeliveryDiagnostic(message: string, locale: Locale): string {
+  const key = message === "发送租约过期，上次接收状态未知，等待重试"
+    ? "delivery.diagnosticLeaseExpired"
+    : message === "已超过允许的延迟时间"
+      ? "delivery.diagnosticExpired"
+      : message === "发送进程中断，无法确认上游接收状态"
+        ? "delivery.diagnosticInterrupted"
+        : null;
+  return key ? translate(locale, key) : message;
+}
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly localized?: { key: MessageKey; values?: MessageValues }) { super(message); }
 }

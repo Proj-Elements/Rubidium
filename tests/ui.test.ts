@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addCalendarDays, api, ApiError, clientPresetCron, createIdempotencyKey, deliveryQueueState, duplicateStart, errorMessage, formatRelativeCountdown, formatTime, localDateValue, localInputValue, toOffsetDateTime, validApiPayload } from "../lib/ui";
+import { addCalendarDays, api, ApiError, clientPresetCron, createIdempotencyKey, deliveryQueueState, duplicateStart, errorMessage, formatRelativeCountdown, formatTime, localDateValue, localInputValue, localizeDeliveryDiagnostic, toOffsetDateTime, validApiPayload } from "../lib/ui";
 import { createResourcePoller } from "../lib/resource";
 import { translate } from "../lib/i18n";
 
@@ -251,6 +251,12 @@ test("a delivery retry conflict keeps its actionable explanation in each locale"
     assert.match(errorMessage(error, "zh-CN"), /已送达、正在发送或已过期/);
     return true;
   });
+});
+
+test("fixed delivery diagnostics localize while arbitrary provider messages remain intact", () => {
+  assert.equal(localizeDeliveryDiagnostic("已超过允许的延迟时间", "en"), "The maximum delivery delay was exceeded.");
+  assert.equal(localizeDeliveryDiagnostic("发送进程中断，无法确认上游接收状态", "zh-TW"), "傳送程序已中斷，無法確認上游是否已接收。");
+  assert.equal(localizeDeliveryDiagnostic("Connection refused", "zh-TW"), "Connection refused");
 });
 
 test("invalid task limits, calendar dates, and missing response defaults cannot reach rendering", () => {
