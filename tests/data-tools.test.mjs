@@ -10,6 +10,7 @@ import { parse } from "yaml";
 import { CURRENT_SCHEMA_VERSION } from "../lib/db/core.ts";
 import { endpointStateKey } from "../lib/db.ts";
 import { backupData, backupDataEncrypted, MAX_SUPPORTED_SCHEMA_VERSION, restoreData, restoreDataEncrypted } from "../scripts/data-tools.mjs";
+import "./encrypted-backup-cases.mjs";
 
 const digest = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const backupKey = "test-data-tools-encryption-key-2030";
