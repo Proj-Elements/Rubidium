@@ -113,6 +113,51 @@ test("v2 exports import across index-only changes", () => {
   for (const index of currentIndexes) assert.ok(core.statement("SELECT 1 FROM sqlite_schema WHERE name = ?").get(index));
 });
 
+test("repeated imports keep task, channel and settings revisions above stale branches", async () => {
+  const passphrase = "revision-branch-export-password-2035";
+  const baselinePath = join(directory, "revision-baseline.sqlite");
+  const restoredPath = join(directory, "revision-restored.sqlite");
+  const now = new Date("2030-01-01T00:00:00Z");
+  const input = {
+    name: "Revision baseline", startsAt: "2035-01-01T09:00:00Z", preset: "once" as const,
+    cron: "0 9 * * *", repeatCount: 1, timeZone: "UTC",
+  };
+  const task = database.createTask(input, now);
+  const channel = database.saveChannel({ name: "Revision baseline", type: "ntfy", endpoint: "https://revision-baseline.ntfy.example", topic: "revision", credential: "" });
+  await backup(core.connection(), baselinePath);
+
+  try {
+    database.updateTask(task.id, { ...input, name: "Restored branch" }, now, task.revision);
+    database.saveChannel({ ...channel, name: "Restored branch", endpoint: "https://revision-restored.ntfy.example", revision: channel.revision });
+    const restoredSettings = database.readSettingsState();
+    database.writeSettings({ ...restoredSettings.settings, title: "Restored branch" }, restoredSettings.revision);
+    await backup(core.connection(), restoredPath);
+
+    transfer.importDatabaseSnapshot(baselinePath);
+    const branchTask = database.getTask(task.id)!;
+    const staleTask = database.updateTask(task.id, { ...input, name: "Stale branch" }, now, branchTask.revision)!;
+    const branchChannel = database.listChannels().find(({ id }) => id === channel.id)!;
+    const staleChannel = database.saveChannel({ ...branchChannel, name: "Stale branch", endpoint: "https://revision-stale.ntfy.example", revision: branchChannel.revision });
+    const branchSettings = database.readSettingsState();
+    const staleSettingsRevision = database.writeSettings({ ...branchSettings.settings, title: "Stale branch" }, branchSettings.revision);
+
+    transfer.importDatabaseSnapshot(restoredPath);
+    assert.equal(database.getTask(task.id)?.name, "Restored branch");
+    assert.equal(database.listChannels().find(({ id }) => id === channel.id)?.name, "Restored branch");
+    assert.equal(database.readSettings().title, "Restored branch");
+    assert.throws(() => database.updateTask(task.id, { ...input, name: "Stale branch" }, now, staleTask.revision), { status: 409 });
+    assert.throws(() => database.saveChannel({ ...staleChannel, name: "Stale branch", endpoint: "https://revision-stale.ntfy.example", revision: staleChannel.revision }), { status: 409 });
+    assert.throws(() => database.writeSettings({ ...branchSettings.settings, title: "Stale branch" }, staleSettingsRevision), { status: 409 });
+
+    transfer.importDatabaseSnapshot(baselinePath);
+    const baselineAgain = database.getTask(task.id)!;
+    assert.ok(baselineAgain.revision > staleTask.revision);
+    assert.throws(() => database.updateTask(task.id, { ...input, name: "Stale branch" }, now, staleTask.revision), { status: 409 });
+  } finally {
+    transfer.importDatabaseSnapshot(snapshotPath);
+  }
+});
+
 test("imports still reject extra or altered table, view, and trigger definitions", async (context) => {
   const definitions = {
     table: "CREATE TABLE extra_table (id TEXT)",

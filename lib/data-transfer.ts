@@ -237,10 +237,25 @@ export function importDatabaseSnapshot(path: string): void {
       if (database.prepare("SELECT 1 FROM deliveries WHERE status = 'sending' LIMIT 1").get()) {
         throw new DomainError("仍有发送中的通知，请等待发送结束后再导入数据", 409);
       }
+      database.exec(`CREATE TEMP TABLE rubidium_previous_task_revisions AS SELECT id, revision FROM tasks;
+        CREATE TEMP TABLE rubidium_previous_channel_revisions AS SELECT id, revision FROM devices;
+        CREATE TEMP TABLE rubidium_previous_settings_revision AS SELECT value FROM settings WHERE key = 'revision';`);
       for (const table of REPLACE_TABLES) database.exec(`DELETE FROM ${table}`);
       for (const table of COPY_TABLES) database.exec(`INSERT INTO ${table} SELECT * FROM rubidium_import.${table}`);
       database.exec("DELETE FROM settings WHERE key NOT IN ('password_override', 'password_revision')");
       database.exec("INSERT INTO settings SELECT * FROM rubidium_import.settings WHERE key NOT IN ('password_override', 'password_revision')");
+      database.exec(`UPDATE tasks SET revision = MAX(revision, COALESCE((
+          SELECT revision FROM rubidium_previous_task_revisions WHERE id = tasks.id
+        ), 0)) + 1;
+        UPDATE devices SET revision = MAX(revision, COALESCE((
+          SELECT revision FROM rubidium_previous_channel_revisions WHERE id = devices.id
+        ), 0)) + 1;
+        UPDATE settings SET value = CAST(MAX(CAST(value AS INTEGER), COALESCE((
+          SELECT CAST(value AS INTEGER) FROM rubidium_previous_settings_revision
+        ), 0)) + 1 AS TEXT) WHERE key = 'revision';
+        DROP TABLE rubidium_previous_task_revisions;
+        DROP TABLE rubidium_previous_channel_revisions;
+        DROP TABLE rubidium_previous_settings_revision;`);
       if (database.prepare("PRAGMA foreign_key_check").all().length) throw new DomainError("导入后的数据完整性校验失败");
       auditEvent("data.import", "encrypted-export");
     });
