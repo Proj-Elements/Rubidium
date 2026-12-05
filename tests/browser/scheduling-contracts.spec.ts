@@ -207,6 +207,7 @@ test("date termination requires an end date before saving", async ({ page }) => 
   await page.getByRole("button", { name: `更多操作 ${name}`, exact: true }).click();
   await page.getByRole("menuitem", { name: "编辑提醒", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "编辑提醒", exact: true });
+  await expect(editor.getByRole("radiogroup", { name: "结束条件" })).toBeVisible();
   await editor.getByRole("radio", { name: "按日期", exact: true }).click();
   await expect(editor.getByText("请选择重复提醒的截止日期。", { exact: true })).toBeVisible();
 

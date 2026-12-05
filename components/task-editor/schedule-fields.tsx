@@ -80,6 +80,7 @@ export function ScheduleFields({ draft, onChange, endDateError }: DraftFieldsPro
           <div className="flex flex-col gap-1.5">
             <Label>{t("reminder.endCondition")}</Label>
             <Segment
+              aria-label={t("reminder.endCondition")}
               className="rb-segment-h9"
               selectedKey={draft.endMode}
               onSelectionChange={(key) => onChange({ endMode: String(key) as TaskEndMode })}
