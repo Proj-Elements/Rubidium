@@ -141,6 +141,51 @@ test("ordinary verification runs after the reservation commits without holding a
   assert.equal(database.statement("SELECT value FROM runtime_state WHERE key = 'parallel-write'").get()?.value, "succeeded");
 });
 
+for (const scope of ["client", "aggregate"] as const) {
+  test(`known ${scope} lockout rejects while another process holds the SQLite write lock`, { timeout: 10_000 }, async () => {
+    const clientKey = "blocked-during-write";
+    for (let attempt = 0; attempt < (scope === "client" ? 5 : 1000); attempt += 1) {
+      throttle.verifyWithLoginThrottle(scope === "client" ? clientKey : `locked-aggregate-${attempt}`, base, () => false);
+    }
+    const writer = spawn(process.execPath, ["--input-type=module", "--eval", `
+      import { DatabaseSync } from 'node:sqlite';
+      import { join } from 'node:path';
+      const database = new DatabaseSync(join(process.env.RUBIDIUM_DATA_DIR, 'rubidium.sqlite'));
+      database.exec('BEGIN IMMEDIATE');
+      console.log('locked');
+      await new Promise(resolve => process.stdin.once('data', resolve));
+      database.exec('ROLLBACK');
+      database.close();
+      process.stdin.destroy();
+    `], { cwd: process.cwd(), env: process.env, stdio: ["pipe", "pipe", "pipe"] });
+    let output = "";
+    let errors = "";
+    writer.stderr.setEncoding("utf8").on("data", (chunk: string) => { errors += chunk; });
+    const locked = new Promise<void>((resolve, reject) => {
+      writer.once("error", reject);
+      writer.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+        output += chunk;
+        if (output.includes("locked\n")) resolve();
+      });
+      writer.once("exit", () => { if (!output.includes("locked\n")) reject(new Error(errors || "Writer exited before locking")); });
+    });
+    const finished = new Promise<number | null>((resolve) => writer.once("close", resolve));
+    try {
+      await locked;
+      let passwordChecks = 0;
+      const started = performance.now();
+      assert.equal(throttle.verifyWithLoginThrottle(clientKey, base, () => { passwordChecks += 1; return true; }), false);
+      assert.equal(passwordChecks, 0);
+      assert.ok(performance.now() - started < 1000, "known lockouts must not wait for SQLite's two-second busy timeout");
+      assert.equal(writer.exitCode, null, "the competing writer still holds its transaction");
+      assert.equal(auth.loginRetryAfter(clientKey, base), scope === "client" ? 600 : 30);
+    } finally {
+      writer.stdin.end("release\n");
+      assert.equal(await finished, 0, errors);
+    }
+  });
+}
+
 test("a worker exit during verification leaves its reserved attempt durable", () => {
   for (let attempt = 0; attempt < 4; attempt += 1) auth.verifyPassword("incorrect", base, "crashing-browser");
   const crashed = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", `

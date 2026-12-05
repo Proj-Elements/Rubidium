@@ -122,6 +122,7 @@ function completeSuccessfulAttempt(reservation: Reservation): void {
 
 /** Reserve the shared budget before verification; failures and interrupted checks retain their reservation. */
 export function verifyWithLoginThrottle(clientKey: string, now: number, verify: () => boolean): boolean {
+  if (loginThrottleRetryAfter(clientKey, now) > 0) return false;
   const reservation = reserveAttempt(clientKey, now);
   if (!reservation) return false;
   const matches = verify();
