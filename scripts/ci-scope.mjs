@@ -15,6 +15,7 @@ const rules = [
   [/^lib\/(i18n|locale-server|password-policy)\.ts$/, ["i18n", "ui", "auth"]],
   [/^lib\/locales\/[^/]+\.json$/, ["i18n"]],
   [/^lib\/password-policy\.ts$/, ["password-policy", "data-transfer", "setup", "password-reset"]],
+  [/^lib\/task-draft\.ts$/, ["task-draft"]],
   [/^app\/(?!api\/)|^components\//, ["ui"]],
   [/^lib\/bark\.ts$|^app\/api\/channels\/[^/]+\/test\//, ["bark", "ntfy", "scheduler", "workflow", "beta-notification"]],
   [/^lib\/(ntfy|notification)\.ts$/, ["bark", "ntfy", "scheduler", "api", "mcp", "beta-notification"]],

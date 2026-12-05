@@ -210,6 +210,10 @@ test("unit owner mappings cover locales, setup and password policy", () => {
   }
 });
 
+test("task draft changes select their dedicated conversion tests", () => {
+  assert.deepEqual(selectChecks(["lib/task-draft.ts"]).tests, ["tests/task-draft.test.ts"]);
+});
+
 test("agenda lookup changes select API and full-agenda interaction checks", () => {
   assert.ok(selectChecks(["app/api/tasks/[id]/route.ts"]).tests.includes("tests/api.test.ts"));
   for (const file of [
