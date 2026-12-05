@@ -158,9 +158,12 @@ export function validApiPayload(url: string, data: unknown, method = "GET"): boo
   const object = data;
   const path = url.split("?")[0];
   if (path === "/api/session") {
-    if (typeof object.authenticated !== "boolean") return false;
-    if (!("initialized" in object)) return true;
-    return typeof object.initialized === "boolean" && typeof object.setupEnabled === "boolean" && typeof object.setupTokenRequired === "boolean";
+    if (method === "GET") return typeof object.authenticated === "boolean"
+      && typeof object.initialized === "boolean" && typeof object.setupEnabled === "boolean"
+      && typeof object.setupTokenRequired === "boolean";
+    if (method === "POST") return object.authenticated === true;
+    if (method === "DELETE") return object.authenticated === false;
+    return false;
   }
   if (path === "/api/overview") return Array.isArray(object.tasks) && object.tasks.every(taskValue)
     && Array.isArray(object.upcoming) && object.upcoming.every(occurrenceValue)
@@ -190,9 +193,12 @@ export function validApiPayload(url: string, data: unknown, method = "GET"): boo
     if (method === "GET" || method === "PUT" || method === "PATCH") return taskValue(object.task);
     return false;
   }
-  if (path === "/api/deliveries") return nonNegativeInteger(object.removed)
-    || bulkResultsValue(object.results)
-    || (Array.isArray(object.deliveries) && object.deliveries.every(deliveryValue) && paginationValue(object));
+  if (path === "/api/deliveries") {
+    if (method === "GET") return Array.isArray(object.deliveries) && object.deliveries.every(deliveryValue) && paginationValue(object);
+    if (method === "PATCH") return bulkResultsValue(object.results);
+    if (method === "DELETE") return nonNegativeInteger(object.removed);
+    return false;
+  }
   if (/^\/api\/deliveries\/[^/]+\/attempts$/.test(path)) return Array.isArray(object.attempts)
     && object.attempts.every((item) => objectValue(item) && typeof item.id === "string" && typeof item.deliveryId === "string"
       && timestampValue(item.startedAt) && nullableTimestamp(item.finishedAt) && ["sending", "sent", "failed", "interrupted"].includes(String(item.outcome))
@@ -209,12 +215,17 @@ export function validApiPayload(url: string, data: unknown, method = "GET"): boo
     return channelValue(object.channel) || object.deleted === true;
   }
   if (/^\/api\/channels\/[^/]+\/test$/.test(path)) return object.delivered === true;
-  if (path === "/api/security") return object.saved === true || object.revoked === true || typeof object.token === "string"
-    || (Array.isArray(object.sessions) && object.sessions.every((item) => objectValue(item) && typeof item.id === "string" && epochValue(item.expiresAt))
+  if (path === "/api/security") {
+    if (method === "GET") return Array.isArray(object.sessions) && object.sessions.every((item) => objectValue(item) && typeof item.id === "string" && epochValue(item.expiresAt))
       && Array.isArray(object.tokens) && object.tokens.every((item) => objectValue(item) && typeof item.id === "string" && typeof item.name === "string"
         && (item.scope === "read" || item.scope === "write") && epochValue(item.expiresAt)) && objectValue(object.sessionPagination)
       && paginationValue(object.sessionPagination) && Number(object.sessionPagination.pageSize) === SECURITY_SESSION_PAGE_SIZE
-      && object.sessions.length <= Number(object.sessionPagination.pageSize));
+      && object.sessions.length <= Number(object.sessionPagination.pageSize);
+    if (method !== "POST") return false;
+    const results = ["saved", "revoked", "token"].filter((key) => Object.hasOwn(object, key));
+    return results.length === 1 && (object.saved === true || object.revoked === true
+      || (typeof object.token === "string" && object.token.length > 0));
+  }
   if (path === "/api/data/export") return object.format === "rubidium-encrypted-export" && object.version === 2
     && object.schemaVersion === 6 && object.cipher === "aes-256-gcm" && object.kdf === "scrypt"
     && base64Value(object.salt, 16) && base64Value(object.iv, 12) && base64Value(object.tag, 16) && base64Value(object.payload);

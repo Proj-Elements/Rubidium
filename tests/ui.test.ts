@@ -12,10 +12,20 @@ test("API clients reject HTML or structurally invalid success payloads", () => {
     defaultChannel: { type: "bark", credentialConfigured: false }, serverTime: "2030-01-01T00:00:00Z",
   }), true);
   assert.equal(validApiPayload("/api/tasks", {}), false);
-  assert.equal(validApiPayload("/api/session", { authenticated: false }), true);
+  assert.equal(validApiPayload("/api/session", { authenticated: false }), false);
+  assert.equal(validApiPayload("/api/session", { authenticated: false, initialized: true, setupEnabled: false, setupTokenRequired: false }), true);
+  assert.equal(validApiPayload("/api/session", { authenticated: true }, "POST"), true);
+  assert.equal(validApiPayload("/api/session", { authenticated: false }, "POST"), false);
+  assert.equal(validApiPayload("/api/session", { authenticated: false }, "DELETE"), true);
   assert.equal(validApiPayload("/api/session", { authenticated: false, initialized: false, setupEnabled: true, setupTokenRequired: true }), true);
   assert.equal(validApiPayload("/api/session", { authenticated: false, initialized: false, setupEnabled: true }), false);
   assert.equal(validApiPayload("/api/deliveries", { deliveries: "not-an-array", total: 0 }), false);
+  const deliveries = { deliveries: [], total: 0, page: 1, pageSize: 12 };
+  assert.equal(validApiPayload("/api/deliveries", deliveries), true);
+  assert.equal(validApiPayload("/api/deliveries", { removed: 0 }, "GET"), false);
+  assert.equal(validApiPayload("/api/deliveries", { removed: 0 }, "DELETE"), true);
+  assert.equal(validApiPayload("/api/deliveries", { results: [] }, "PATCH"), true);
+  assert.equal(validApiPayload("/api/deliveries", { removed: 0 }, "PATCH"), false);
   assert.equal(validApiPayload("/api/tasks/preview", { dates: ["not-a-date"] }), false);
   assert.equal(validApiPayload("/api/tasks/preview", { dates: ["2030-02-31T01:00:00Z"] }), false);
   assert.equal(validApiPayload("/api/tasks/preview", { dates: ["2030-02-28T01:00:00Z"] }), true);
@@ -64,7 +74,7 @@ test("bulk success validation requires a boolean outcome for every result", asyn
   context.mock.method(globalThis, "fetch", async (input: string | URL | Request) =>
     Response.json(String(input).includes("/api/tasks/") ? { deleted: true } : { results: [{ id: "reminder", success: "false" }] }));
   for (const path of ["/api/tasks", "/api/deliveries"]) {
-    const method = path === "/api/tasks" ? "PATCH" : "DELETE";
+    const method = "PATCH";
     assert.equal(validApiPayload(path, { results: [{ id: "reminder", success: false }] }, method), true);
     await assert.rejects(api(path, { method }), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
     assert.equal(validApiPayload(path, { results: [null] }, method), false);
@@ -82,10 +92,28 @@ test("security payloads cannot pass invalid expiry times or incomplete rows to r
   const token = { id: "token", name: "Reader", scope: "read", expiresAt: 0 };
   const security = { sessions: [session], tokens: [token], sessionPagination: { page: 1, pageSize: 10, total: 1 } };
   assert.equal(validApiPayload("/api/security?page=1", security), true);
+  assert.equal(validApiPayload("/api/security?page=1", { saved: true }), false);
+  assert.equal(validApiPayload("/api/security?page=1", { revoked: true }), false);
+  assert.equal(validApiPayload("/api/security", { saved: true }, "POST"), true);
+  assert.equal(validApiPayload("/api/security", { revoked: true }, "POST"), true);
+  assert.equal(validApiPayload("/api/security", { token: "secret" }, "POST"), true);
+  assert.equal(validApiPayload("/api/security", { saved: true, revoked: true }, "POST"), false);
+  assert.equal(validApiPayload("/api/security", security, "POST"), false);
   assert.equal(validApiPayload("/api/security", { ...security, sessions: [null] }), false);
   assert.equal(validApiPayload("/api/security", { ...security, tokens: [{ ...token, expiresAt: 9_000_000_000_000_000 }] }), false);
   assert.equal(validApiPayload("/api/security", { ...security, tokens: [{ ...token, scope: "admin" }] }), false);
   assert.equal(validApiPayload("/api/security", { ...security, sessions: [{ ...session, expiresAt: "tomorrow" }] }), false);
+});
+
+test("the API rejects valid success envelopes from a different operation", async (context) => {
+  const fetcher = context.mock.method(globalThis, "fetch", async () => Response.json({ saved: true }));
+  await assert.rejects(api("/api/security?page=1"), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
+
+  fetcher.mock.mockImplementation(async () => Response.json({ removed: 0 }));
+  await assert.rejects(api("/api/deliveries", { method: "PATCH" }), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
+
+  fetcher.mock.mockImplementation(async () => Response.json({ authenticated: false }));
+  await assert.rejects(api("/api/session"), (error: unknown) => error instanceof ApiError && error.localized?.key === "errors.invalidPayload");
 });
 
 test("audit payloads require complete events with valid timestamps", () => {
