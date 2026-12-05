@@ -1,5 +1,7 @@
 # Rubidium v2.0.0 independent reassessment
 
+> Historical 8.3 assessment. The [subsequent optimization report](quality-optimization-v2.0.0.md) records the current 8.6 assessment, additional fixes, hosted checks and remaining limits.
+
 Review date: **2026-12-05, Asia/Shanghai**.
 
 - Immutable release baseline: `v2.0.0`, `7915ca2d43adf215653799fb8fd40bd66561cc1f`.
