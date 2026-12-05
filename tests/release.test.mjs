@@ -60,6 +60,9 @@ test("release and CI workflow YAML parse with the expected publication gates", (
   assert.ok(versionCheck.includes("refs/verification/release-tag^{commit}"));
   assert.match(versionCheck, /git merge-base --is-ancestor "\$tag_commit" refs\/remotes\/origin\/main/);
   assert.equal(ci.concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}");
+  assert.equal(ci.concurrency.group, "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.number && 'pr' || github.sha }}");
+  const scope = ci.jobs.scope.steps.find((step) => step.id === "select");
+  assert.equal(scope.env.HEAD, "${{ github.sha }}");
   assert.deepEqual(candidate.permissions, { contents: "read" });
   assert.equal(candidate.jobs.container.needs, "audit");
   assert.equal(candidate.jobs.container.environment, "licensed-build");
