@@ -202,6 +202,7 @@ test("date termination requires an end date before saving", async ({ page }) => 
     },
   });
   expect(created.status()).toBe(201);
+  const { task } = await created.json();
 
   await page.goto("/tasks");
   await page.getByRole("button", { name: `更多操作 ${name}`, exact: true }).click();
@@ -209,7 +210,7 @@ test("date termination requires an end date before saving", async ({ page }) => 
   const editor = page.getByRole("dialog", { name: "编辑提醒", exact: true });
   await expect(editor.getByRole("radiogroup", { name: "结束条件" })).toBeVisible();
   await editor.getByRole("radio", { name: "按日期", exact: true }).click();
-  await expect(editor.getByText("请选择重复提醒的截止日期。", { exact: true })).toBeVisible();
+  await expect(editor.locator('[data-slot="field-error"]').filter({ hasText: "请选择重复提醒的截止日期。" })).toBeVisible();
 
   let updateRequests = 0;
   page.on("request", (request) => {
@@ -218,6 +219,9 @@ test("date termination requires an end date before saving", async ({ page }) => 
   await editor.getByRole("button", { name: "保存修改", exact: true }).click();
   await expect(editor).toBeVisible();
   expect(updateRequests).toBe(0);
+  const saved = await page.request.get(`/api/tasks/${task.id}`).then((response) => response.json());
+  expect(saved.task.repeatCount).toBe(5);
+  expect(saved.task.endDate).toBeNull();
 });
 
 test("command palette confirms replacing an unsaved reminder editor", async ({ page }) => {
